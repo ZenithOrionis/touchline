@@ -1,0 +1,316 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider  = "postgresql"
+  url       = env("DATABASE_URL")
+  directUrl = env("DIRECT_URL")
+}
+
+model User {
+  id              String   @id @default(cuid())
+  email           String   @unique
+  passwordHash    String
+  role            String   // PLAYER | GUARDIAN | CLUB_ADMIN | PLATFORM_ADMIN
+  dateOfBirth     DateTime
+  suspended       Boolean  @default(false)
+  suspendedReason String?
+  sessionVersion  Int      @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  playerProfile     PlayerProfile?
+  guardianLinks     GuardianLink[]     @relation("GuardianUser")
+  playerLinks       GuardianLink[]     @relation("PlayerUser")
+  clubMemberships   ClubMembership[]
+  applicationEvents ApplicationEvent[]
+  posts             Post[]
+  follows           Follow[]
+  notifications     Notification[]
+  reportsFiled      Report[]           @relation("ReporterUser")
+  reportsResolved   Report[]           @relation("ResolverUser")
+
+  @@index([role])
+  @@index([suspended])
+}
+
+model PlayerProfile {
+  id                String   @id @default(cuid())
+  userId            String   @unique
+  displayName       String
+  avatarUrl         String?
+  region            String
+  nationality       String?
+  footballCategory  String   @default("MENS") // MENS | WOMENS
+  primaryPosition   String
+  secondaryPosition String?
+  preferredFoot     String   @default("RIGHT") // LEFT | RIGHT | BOTH
+  heightCm          Int?
+  weightKg          Int?
+  availability      String   @default("OPEN_TO_TRIALS") // OPEN_TO_TRIALS | NOT_LOOKING
+  bio               String?
+  consentStatus     String   @default("NOT_REQUIRED") // NOT_REQUIRED | PENDING | APPROVED | WITHDRAWN
+  inviteCode        String?  @unique
+  createdAt         DateTime @default(now())
+  updatedAt         DateTime @updatedAt
+
+  user         User          @relation(fields: [userId], references: [id], onDelete: Cascade)
+  career       CareerEntry[]
+  achievements Achievement[]
+  applications Application[]
+  posts        Post[]
+  followers    Follow[]      @relation("FollowedPlayer")
+
+  @@index([region])
+  @@index([primaryPosition])
+  @@index([availability])
+  @@index([consentStatus])
+}
+
+model GuardianLink {
+  id             String    @id @default(cuid())
+  guardianUserId String
+  playerUserId   String
+  status         String    @default("PENDING") // PENDING | APPROVED | WITHDRAWN
+  consentedAt    DateTime?
+  withdrawnAt    DateTime?
+  createdAt      DateTime  @default(now())
+  updatedAt      DateTime  @updatedAt
+
+  guardian User @relation("GuardianUser", fields: [guardianUserId], references: [id], onDelete: Cascade)
+  player   User @relation("PlayerUser", fields: [playerUserId], references: [id], onDelete: Cascade)
+
+  @@unique([guardianUserId, playerUserId])
+  @@index([playerUserId])
+}
+
+model Club {
+  id                 String   @id @default(cuid())
+  slug               String   @unique
+  name               String
+  crestUrl           String?
+  region             String
+  location           String
+  league             String
+  competitionLevel   String
+  foundedYear        Int?
+  description        String
+  verificationStatus String   @default("PENDING") // UNVERIFIED | PENDING | VERIFIED
+  createdAt          DateTime @default(now())
+  updatedAt          DateTime @updatedAt
+
+  memberships           ClubMembership[]
+  squads                Squad[]
+  trials                Trial[]
+  posts                 Post[]
+  followers             Follow[]         @relation("FollowedClub")
+  confirmedAchievements Achievement[]
+
+  @@index([verificationStatus])
+  @@index([region])
+}
+
+model ClubMembership {
+  id        String   @id @default(cuid())
+  userId    String
+  clubId    String
+  role      String   @default("OWNER") // OWNER | ADMIN
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+  club Club @relation(fields: [clubId], references: [id], onDelete: Cascade)
+
+  @@unique([userId, clubId])
+  @@index([clubId])
+}
+
+model Squad {
+  id             String   @id @default(cuid())
+  clubId         String
+  name           String
+  ageGroup       String?
+  genderCategory String   @default("MENS") // MENS | WOMENS | MIXED
+  createdAt      DateTime @default(now())
+
+  club   Club    @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  trials Trial[]
+
+  @@index([clubId])
+}
+
+model CareerEntry {
+  id               String   @id @default(cuid())
+  playerProfileId  String
+  clubName         String
+  season           String
+  competitionLevel String
+  appearances      Int      @default(0)
+  goals            Int      @default(0)
+  assists          Int      @default(0)
+  cleanSheets      Int      @default(0)
+  createdAt        DateTime @default(now())
+
+  playerProfile PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([playerProfileId])
+}
+
+model Achievement {
+  id                String   @id @default(cuid())
+  playerProfileId   String
+  title             String
+  date              DateTime
+  description       String
+  imageUrl          String?
+  videoUrl          String?
+  confirmedByClubId String?
+  createdAt         DateTime @default(now())
+
+  playerProfile   PlayerProfile @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  confirmedByClub Club?         @relation(fields: [confirmedByClubId], references: [id], onDelete: SetNull)
+
+  @@index([playerProfileId])
+  @@index([confirmedByClubId])
+}
+
+model Trial {
+  id               String   @id @default(cuid())
+  clubId           String
+  squadId          String?
+  title            String
+  positionsWanted  String   // Comma-separated codes, e.g. "CB,LB,CDM" or "ANY"
+  ageMin           Int
+  ageMax           Int
+  ageGroupLabel    String
+  genderCategory   String   // MENS | WOMENS | MIXED
+  competitionLevel String
+  region           String
+  trialDate        DateTime
+  trialTime        String
+  venue            String
+  placesCount      Int
+  deadline         DateTime
+  whatToBring      String
+  status           String   @default("DRAFT") // DRAFT | OPEN | CLOSED
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  club         Club          @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  squad        Squad?        @relation(fields: [squadId], references: [id], onDelete: SetNull)
+  applications Application[]
+
+  @@index([clubId])
+  @@index([squadId])
+  @@index([status, trialDate])
+  @@index([region])
+}
+
+model Application {
+  id              String   @id @default(cuid())
+  trialId         String
+  playerProfileId String
+  status          String   @default("SUBMITTED") // SUBMITTED | SHORTLISTED | INVITED | ACCEPTED | DECLINED | REJECTED | WITHDRAWN
+  note            String?
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
+
+  trial         Trial              @relation(fields: [trialId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile      @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+  events        ApplicationEvent[]
+
+  @@unique([trialId, playerProfileId])
+  @@index([playerProfileId])
+  @@index([trialId, status])
+}
+
+model ApplicationEvent {
+  id             String   @id @default(cuid())
+  applicationId  String
+  actorUserId    String
+  eventType      String   // STATUS_CHANGE | CLUB_MESSAGE
+  fromStatus     String?
+  toStatus       String?
+  message        String?
+  sentToGuardian Boolean  @default(false)
+  createdAt      DateTime @default(now())
+
+  application Application @relation(fields: [applicationId], references: [id], onDelete: Cascade)
+  actor       User        @relation(fields: [actorUserId], references: [id], onDelete: Cascade)
+
+  @@index([applicationId, createdAt])
+  @@index([actorUserId])
+}
+
+model Post {
+  id              String   @id @default(cuid())
+  authorUserId    String
+  clubId          String?
+  playerProfileId String?
+  body            String
+  imageUrl        String?
+  videoUrl        String?
+  createdAt       DateTime @default(now())
+
+  author        User           @relation(fields: [authorUserId], references: [id], onDelete: Cascade)
+  club          Club?          @relation(fields: [clubId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile? @relation(fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@index([createdAt])
+  @@index([clubId])
+  @@index([playerProfileId])
+  @@index([authorUserId])
+}
+
+model Follow {
+  id              String   @id @default(cuid())
+  followerUserId  String
+  clubId          String?
+  playerProfileId String?
+  createdAt       DateTime @default(now())
+
+  follower      User           @relation(fields: [followerUserId], references: [id], onDelete: Cascade)
+  club          Club?          @relation("FollowedClub", fields: [clubId], references: [id], onDelete: Cascade)
+  playerProfile PlayerProfile? @relation("FollowedPlayer", fields: [playerProfileId], references: [id], onDelete: Cascade)
+
+  @@unique([followerUserId, clubId])
+  @@unique([followerUserId, playerProfileId])
+  @@index([clubId])
+  @@index([playerProfileId])
+}
+
+model Notification {
+  id        String   @id @default(cuid())
+  userId    String
+  type      String
+  title     String
+  body      String
+  linkUrl   String
+  read      Boolean  @default(false)
+  createdAt DateTime @default(now())
+
+  user User @relation(fields: [userId], references: [id], onDelete: Cascade)
+
+  @@index([userId, read, createdAt])
+}
+
+model Report {
+  id               String   @id @default(cuid())
+  reporterUserId   String
+  targetType       String   // PLAYER | CLUB | POST | TRIAL
+  targetId         String
+  reason           String
+  details          String?
+  status           String   @default("OPEN") // OPEN | ACTIONED | DISMISSED
+  resolvedByUserId String?
+  resolutionNote   String?
+  createdAt        DateTime @default(now())
+  updatedAt        DateTime @updatedAt
+
+  reporter   User  @relation("ReporterUser", fields: [reporterUserId], references: [id], onDelete: Cascade)
+  resolvedBy User? @relation("ResolverUser", fields: [resolvedByUserId], references: [id], onDelete: SetNull)
+
+  @@index([status, createdAt])
+  @@index([reporterUserId])
+  @@index([resolvedByUserId])
+}

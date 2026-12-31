@@ -1,0 +1,44 @@
+@tailwind base;
+@tailwind components;
+@tailwind utilities;
+
+@layer base {
+  :root {
+    --background: 60 14% 96%;
+    --foreground: 155 59% 8%;
+    --card: 0 0% 100%;
+    --card-foreground: 155 59% 8%;
+    --primary: 156 59% 11%;
+    --primary-foreground: 60 14% 96%;
+    --secondary: 147 26% 92%;
+    --secondary-foreground: 156 59% 11%;
+    --muted: 145 14% 90%;
+    --muted-foreground: 155 18% 34%;
+    --accent: 75 100% 48%;
+    --accent-foreground: 156 62% 7%;
+    --destructive: 0 72% 45%;
+    --destructive-foreground: 0 0% 98%;
+    --border: 150 16% 84%;
+    --input: 150 16% 80%;
+    --ring: 156 59% 18%;
+  }
+
+  * {
+    @apply border-border;
+  }
+
+  body {
+    @apply bg-chalk text-foreground font-sans antialiased;
+  }
+
+  h1, h2, h3, .font-condensed {
+    @apply font-display tracking-tight;
+  }
+}
+
+/* Subtle pitch line grid helper */
+.pitch-grid {
+  background-image: linear-gradient(to right, rgba(182, 245, 0, 0.06) 1px, transparent 1px),
+    linear-gradient(to bottom, rgba(182, 245, 0, 0.06) 1px, transparent 1px);
+  background-size: 40px 40px;
+}

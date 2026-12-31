@@ -1,0 +1,128 @@
+import type { SessionUser } from "./auth";
+import { isMinor } from "./age";
+
+export interface PermissionResult {
+  allowed: boolean;
+  status: 200 | 401 | 403;
+  reason?: string;
+}
+
+export function requireAuthenticated(user: SessionUser | null): PermissionResult {
+  if (!user) {
+    return { allowed: false, status: 401, reason: "Authentication required" };
+  }
+  if (user.suspended) {
+    return { allowed: false, status: 403, reason: "Account is suspended" };
+  }
+  return { allowed: true, status: 200 };
+}
+
+export function canCreateOrEditTrial(
+  user: SessionUser | null,
+  clubId: string,
+  targetStatus: string
+): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (user.role !== "CLUB_ADMIN") {
+    return { allowed: false, status: 403, reason: "Club admin role required" };
+  }
+
+  const membership = user.clubs.find((c) => c.clubId === clubId);
+  if (!membership) {
+    return { allowed: false, status: 403, reason: "You do not manage this club" };
+  }
+
+  if (targetStatus === "OPEN" && membership.verificationStatus !== "VERIFIED") {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Only verified clubs can publish open trials",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
+export function canSearchPlayers(user: SessionUser | null): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (user.role !== "CLUB_ADMIN") {
+    return { allowed: false, status: 403, reason: "Only verified clubs can search players" };
+  }
+
+  const hasVerified = user.clubs.some((c) => c.verificationStatus === "VERIFIED");
+  if (!hasVerified) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Your club must be verified to search players",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
+export function canManageClubApplicants(
+  user: SessionUser | null,
+  trialClubId: string
+): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (user.role !== "CLUB_ADMIN") {
+    return { allowed: false, status: 403, reason: "Club admin role required" };
+  }
+
+  const membership = user.clubs.find((c) => c.clubId === trialClubId);
+  if (!membership) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Cannot access another club's applicants",
+    };
+  }
+
+  if (membership.verificationStatus !== "VERIFIED") {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Only verified clubs can view applicant details",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
+export function canPublishFeedPost(user: SessionUser | null): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (user.role === "CLUB_ADMIN" && user.clubs.length > 0) {
+    return { allowed: true, status: 200 };
+  }
+
+  if (user.role === "PLAYER") {
+    if (isMinor(user.dateOfBirth)) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Under-18 players cannot publish public feed posts",
+      };
+    }
+    return { allowed: true, status: 200 };
+  }
+
+  return { allowed: false, status: 403, reason: "Only clubs and adult players can post" };
+}
+
+export function canAccessAdminQueue(user: SessionUser | null): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+  if (user.role !== "PLATFORM_ADMIN") {
+    return { allowed: false, status: 403, reason: "Platform admin access required" };
+  }
+  return { allowed: true, status: 200 };
+}

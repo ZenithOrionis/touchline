@@ -1,0 +1,287 @@
+import Link from "next/link";
+import { CheckCircle2, MapPin, ShieldAlert, ShieldCheck, Video } from "lucide-react";
+import { Badge } from "@/components/ui/badge";
+import { Button } from "@/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { ReportDialog } from "@/components/shared/ReportDialog";
+import type { SafePlayerProfileDTO } from "@/lib/safeguarding";
+import { formatDateShort } from "@/lib/utils";
+
+export interface ScoutingCardCareerItem {
+  id: string;
+  clubName: string;
+  season: string;
+  competitionLevel: string;
+  appearances: number;
+  goals: number;
+  assists: number;
+  cleanSheets: number;
+}
+
+export interface ScoutingCardAchievementItem {
+  id: string;
+  title: string;
+  date: Date;
+  description: string;
+  imageUrl: string | null;
+  videoUrl: string | null;
+  confirmedClubName: string | null;
+}
+
+export function ScoutingCardView({
+  profile,
+  career,
+  achievements,
+  completeness,
+  isOwner,
+  isAuthenticated,
+}: {
+  profile: SafePlayerProfileDTO;
+  career: ScoutingCardCareerItem[];
+  achievements: ScoutingCardAchievementItem[];
+  completeness: { percent: number; missing: string[] };
+  isOwner: boolean;
+  isAuthenticated: boolean;
+}) {
+  const isOpenToTrials = profile.availability === "OPEN_TO_TRIALS";
+
+  return (
+    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
+      {/* Scouting Card Hero */}
+      <div className="overflow-hidden rounded-xl border border-pitch-700 bg-pitch-900 text-chalk shadow-md">
+        <div className="pitch-grid p-6 sm:p-8">
+          <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+              <img
+                src={profile.avatarUrl ?? ""}
+                alt={`${profile.displayName} avatar`}
+                className="h-24 w-24 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover"
+              />
+              <div>
+                <div className="flex flex-wrap items-center gap-2">
+                  <Badge variant="accent" className="text-xs font-extrabold">
+                    {profile.primaryPosition}
+                    {profile.secondaryPosition ? ` / ${profile.secondaryPosition}` : ""}
+                  </Badge>
+                  <Badge
+                    variant={isOpenToTrials ? "success" : "secondary"}
+                    className={
+                      isOpenToTrials
+                        ? "bg-emerald-400/20 text-emerald-100 border-emerald-300/30"
+                        : "bg-pitch-800 text-chalk/80 border-pitch-700"
+                    }
+                  >
+                    {isOpenToTrials ? "Open to Trials" : "Not Looking"}
+                  </Badge>
+                  <Badge
+                    variant="outline"
+                    className="border-chalk/25 bg-pitch-950/50 text-chalk"
+                  >
+                    {profile.footballCategory === "WOMENS" ? "Women's Football" : "Men's Football"}
+                  </Badge>
+                </div>
+
+                <h1 className="mt-2 font-display text-3xl font-extrabold uppercase tracking-tight sm:text-4xl">
+                  {profile.displayName}
+                </h1>
+
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-chalk/80">
+                  <span className="inline-flex items-center gap-1">
+                    <MapPin className="h-4 w-4 text-volt" />
+                    {profile.region}
+                  </span>
+                  <span>Age Group: {profile.ageGroup}</span>
+                  <span>Foot: {profile.preferredFoot}</span>
+                  {!profile.isMinor && profile.nationality && (
+                    <span>Nationality: {profile.nationality}</span>
+                  )}
+                  {!profile.isMinor && profile.heightCm && (
+                    <span>Height: {profile.heightCm} cm</span>
+                  )}
+                  {!profile.isMinor && profile.weightKg && (
+                    <span>Weight: {profile.weightKg} kg</span>
+                  )}
+                </div>
+              </div>
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              {isOwner && (
+                <Button asChild variant="accent" size="sm">
+                  <Link href="/profile/edit">Edit Scouting Card</Link>
+                </Button>
+              )}
+              <div className="rounded-md bg-white/95">
+                <ReportDialog
+                  targetType="PLAYER"
+                  targetId={profile.id}
+                  targetLabel={profile.displayName}
+                  isAuthenticated={isAuthenticated}
+                />
+              </div>
+            </div>
+          </div>
+
+          {profile.bio && (
+            <p className="mt-5 max-w-3xl text-sm leading-relaxed text-chalk/85">
+              {profile.bio}
+            </p>
+          )}
+
+          {/* Safeguarding notice for minor profiles */}
+          {profile.isMinor && (
+            <div className="mt-5 flex flex-wrap items-center justify-between gap-3 rounded-lg border border-volt/30 bg-pitch-950/70 px-4 py-3 text-xs text-chalk/90">
+              <div className="flex items-center gap-2">
+                {profile.consentStatus === "APPROVED" ? (
+                  <ShieldCheck className="h-4 w-4 text-volt shrink-0" />
+                ) : (
+                  <ShieldAlert className="h-4 w-4 text-amber-300 shrink-0" />
+                )}
+                <span>
+                  <strong>Under-18 Safeguarding Active:</strong> Date of birth, contact details,
+                  nationality, height, and weight are hidden. Visible to verified clubs only once
+                  guardian consent is approved ({profile.consentStatus}).
+                </span>
+              </div>
+              {profile.inviteCode && (
+                <span className="rounded bg-pitch-800 px-2.5 py-1 font-mono text-volt">
+                  Guardian Invite Code: {profile.inviteCode}
+                </span>
+              )}
+            </div>
+          )}
+
+          {/* Profile completeness */}
+          {isOwner && (
+            <div className="mt-5 rounded-lg border border-pitch-700 bg-pitch-950/50 p-4">
+              <div className="flex items-center justify-between text-xs font-semibold">
+                <span>Profile Completeness</span>
+                <span className="text-volt">{completeness.percent}%</span>
+              </div>
+              <div className="mt-2 h-2 w-full overflow-hidden rounded-full bg-pitch-800">
+                <div
+                  className="h-full bg-volt transition-all"
+                  style={{ width: `${completeness.percent}%` }}
+                />
+              </div>
+              {completeness.missing.length > 0 && (
+                <p className="mt-2 text-xs text-chalk/70">
+                  Add to reach 100%: {completeness.missing.join(", ")}
+                </p>
+              )}
+            </div>
+          )}
+        </div>
+      </div>
+
+      {/* Football CV: Playing History */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-2xl uppercase text-pitch-900">
+            Playing History
+          </CardTitle>
+          {isOwner && (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/profile/edit#career">Manage History</Link>
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {career.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No playing history added yet.</p>
+          ) : (
+            <div className="overflow-x-auto">
+              <table className="w-full text-left text-sm">
+                <thead>
+                  <tr className="border-b text-xs uppercase tracking-wider text-muted-foreground">
+                    <th className="py-2 pr-4">Club</th>
+                    <th className="py-2 pr-4">Season</th>
+                    <th className="py-2 pr-4">Level</th>
+                    <th className="py-2 pr-3 text-right">Apps</th>
+                    <th className="py-2 pr-3 text-right">Goals</th>
+                    <th className="py-2 pr-3 text-right">Assists</th>
+                    <th className="py-2 text-right">Clean Sheets</th>
+                  </tr>
+                </thead>
+                <tbody>
+                  {career.map((row) => (
+                    <tr key={row.id} className="border-b last:border-b-0">
+                      <td className="py-3 pr-4 font-semibold text-pitch-900">{row.clubName}</td>
+                      <td className="py-3 pr-4">{row.season}</td>
+                      <td className="py-3 pr-4 text-muted-foreground">{row.competitionLevel}</td>
+                      <td className="py-3 pr-3 text-right font-medium">{row.appearances}</td>
+                      <td className="py-3 pr-3 text-right font-medium">{row.goals}</td>
+                      <td className="py-3 pr-3 text-right font-medium">{row.assists}</td>
+                      <td className="py-3 text-right font-medium">{row.cleanSheets}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
+          )}
+        </CardContent>
+      </Card>
+
+      {/* Achievements */}
+      <Card>
+        <CardHeader className="flex flex-row items-center justify-between">
+          <CardTitle className="text-2xl uppercase text-pitch-900">
+            Achievements & Highlights
+          </CardTitle>
+          {isOwner && (
+            <Button asChild variant="outline" size="sm">
+              <Link href="/profile/edit#achievements">Add Achievement</Link>
+            </Button>
+          )}
+        </CardHeader>
+        <CardContent>
+          {achievements.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No achievements posted yet.</p>
+          ) : (
+            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+              {achievements.map((item) => (
+                <div key={item.id} className="rounded-lg border p-4 space-y-2">
+                  <div className="flex flex-wrap items-start justify-between gap-2">
+                    <h3 className="font-display text-lg font-bold text-pitch-900">
+                      {item.title}
+                    </h3>
+                    {item.confirmedClubName ? (
+                      <Badge variant="success">
+                        <CheckCircle2 className="h-3 w-3" />
+                        Confirmed by {item.confirmedClubName}
+                      </Badge>
+                    ) : (
+                      <Badge variant="outline">Self-reported</Badge>
+                    )}
+                  </div>
+                  <p className="text-xs text-muted-foreground">
+                    {formatDateShort(item.date)}
+                  </p>
+                  <p className="text-sm text-foreground">{item.description}</p>
+                  {item.imageUrl && (
+                    <img
+                      src={item.imageUrl}
+                      alt={item.title}
+                      className="mt-2 max-h-48 w-full rounded-md object-cover border"
+                    />
+                  )}
+                  {item.videoUrl && (
+                    <a
+                      href={item.videoUrl}
+                      target="_blank"
+                      rel="noopener noreferrer"
+                      className="inline-flex items-center gap-1.5 text-xs font-semibold text-pitch-800 underline"
+                    >
+                      <Video className="h-3.5 w-3.5" />
+                      Watch highlight clip
+                    </a>
+                  )}
+                </div>
+              ))}
+            </div>
+          )}
+        </CardContent>
+      </Card>
+    </div>
+  );
+}

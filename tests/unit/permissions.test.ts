@@ -1,0 +1,95 @@
+import { describe, expect, it } from "vitest";
+import {
+  canAccessAdminQueue,
+  canCreateOrEditTrial,
+  canManageClubApplicants,
+  canPublishFeedPost,
+  canSearchPlayers,
+} from "@/lib/permissions";
+import type { SessionUser } from "@/lib/auth";
+
+function makeClubAdmin(verificationStatus: string, clubId = "club-a"): SessionUser {
+  return {
+    id: "admin-1",
+    email: "club@touchline.demo",
+    role: "CLUB_ADMIN",
+    dateOfBirth: new Date("1990-01-01T00:00:00Z"),
+    suspended: false,
+    playerProfileId: null,
+    consentStatus: null,
+    clubs: [
+      {
+        clubId,
+        clubSlug: "club-slug",
+        clubName: "Club Name",
+        verificationStatus,
+        membershipRole: "OWNER",
+      },
+    ],
+    linkedMinorUserIds: [],
+  };
+}
+
+describe("Server permission enforcement", () => {
+  it("prevents unverified clubs from publishing OPEN trials, allowing only DRAFT", () => {
+    const pendingClub = makeClubAdmin("PENDING");
+    expect(canCreateOrEditTrial(pendingClub, "club-a", "DRAFT").allowed).toBe(true);
+    expect(canCreateOrEditTrial(pendingClub, "club-a", "OPEN").allowed).toBe(false);
+
+    const verifiedClub = makeClubAdmin("VERIFIED");
+    expect(canCreateOrEditTrial(verifiedClub, "club-a", "OPEN").allowed).toBe(true);
+  });
+
+  it("blocks clubs from modifying another club's trials or viewing their applicants", () => {
+    const clubA = makeClubAdmin("VERIFIED", "club-a");
+    expect(canCreateOrEditTrial(clubA, "club-b", "OPEN").allowed).toBe(false);
+    expect(canManageClubApplicants(clubA, "club-b").allowed).toBe(false);
+    expect(canManageClubApplicants(clubA, "club-a").allowed).toBe(true);
+  });
+
+  it("blocks unverified clubs and non-club roles from searching players", () => {
+    expect(canSearchPlayers(null).allowed).toBe(false);
+    expect(canSearchPlayers(makeClubAdmin("PENDING")).allowed).toBe(false);
+    expect(canSearchPlayers(makeClubAdmin("VERIFIED")).allowed).toBe(true);
+  });
+
+  it("blocks suspended accounts across all actions", () => {
+    const suspended = makeClubAdmin("VERIFIED");
+    suspended.suspended = true;
+    expect(canSearchPlayers(suspended).allowed).toBe(false);
+    expect(canManageClubApplicants(suspended, "club-a").allowed).toBe(false);
+  });
+
+  it("allows adult players to post to feed, blocks minors", () => {
+    const adultPlayer: SessionUser = {
+      id: "p1",
+      email: "adult@touchline.demo",
+      role: "PLAYER",
+      dateOfBirth: new Date("2002-01-01T00:00:00Z"),
+      suspended: false,
+      playerProfileId: "prof-1",
+      consentStatus: "NOT_REQUIRED",
+      clubs: [],
+      linkedMinorUserIds: [],
+    };
+    const minorPlayer: SessionUser = {
+      ...adultPlayer,
+      id: "p2",
+      dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+      consentStatus: "APPROVED",
+    };
+
+    expect(canPublishFeedPost(adultPlayer).allowed).toBe(true);
+    expect(canPublishFeedPost(minorPlayer).allowed).toBe(false);
+  });
+
+  it("restricts admin queue to PLATFORM_ADMIN", () => {
+    expect(canAccessAdminQueue(makeClubAdmin("VERIFIED")).allowed).toBe(false);
+    expect(
+      canAccessAdminQueue({
+        ...makeClubAdmin("VERIFIED"),
+        role: "PLATFORM_ADMIN",
+      }).allowed
+    ).toBe(true);
+  });
+});
