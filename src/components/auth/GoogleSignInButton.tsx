@@ -21,6 +21,30 @@ export function GoogleSignInButton({ label = "Continue with Google" }: { label?:
         return;
       }
 
+      const supabaseUrl = process.env.NEXT_PUBLIC_SUPABASE_URL;
+      const supabaseKey = process.env.NEXT_PUBLIC_SUPABASE_PUBLISHABLE_KEY;
+      if (supabaseUrl && supabaseKey) {
+        try {
+          const settingsRes = await fetch(`${supabaseUrl}/auth/v1/settings`, {
+            headers: { apikey: supabaseKey },
+          });
+          if (settingsRes.ok) {
+            const settings = (await settingsRes.json()) as {
+              external?: { google?: boolean };
+            };
+            if (settings.external?.google === false) {
+              setError(
+                "Google Sign-In is not enabled yet in Supabase Auth (Dashboard -> Authentication -> Providers -> Google)."
+              );
+              setLoading(false);
+              return;
+            }
+          }
+        } catch {
+          // Fall through to standard OAuth redirect if settings preflight is unreachable.
+        }
+      }
+
       const { data, error: oauthErr } = await supabase.auth.signInWithOAuth({
         provider: "google",
         options: {
