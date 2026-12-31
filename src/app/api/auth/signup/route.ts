@@ -5,6 +5,7 @@ import { hashPassword, setSessionCookie } from "@/lib/auth";
 import { calculateAge, isMinor, isUnder13 } from "@/lib/age";
 import { signupSchema } from "@/lib/validation";
 import { generateAvatarDataUri, generateCrestDataUri } from "@/lib/svg";
+import { REGIONS } from "@/lib/constants";
 
 function slugify(input: string): string {
   return input
@@ -84,7 +85,7 @@ export async function POST(request: Request) {
             userId: user.id,
             displayName: data.displayName,
             avatarUrl: generateAvatarDataUri(data.displayName),
-            region: data.region ?? "Greater London",
+            region: data.region ?? REGIONS[0],
             footballCategory: data.footballCategory ?? "MENS",
             primaryPosition: data.primaryPosition ?? "CM",
             preferredFoot: "RIGHT",
@@ -106,8 +107,8 @@ export async function POST(request: Request) {
             slug,
             name: clubName,
             crestUrl: generateCrestDataUri(clubName),
-            region: data.region ?? "Greater London",
-            location: data.clubLocation || (data.region ?? "Greater London"),
+            region: data.region ?? REGIONS[0],
+            location: data.clubLocation || (data.region ?? REGIONS[0]),
             league: data.clubLeague || "Regional Amateur League",
             competitionLevel: data.clubLevel || "Regional Amateur",
             description:

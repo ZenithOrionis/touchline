@@ -21,7 +21,7 @@ export default function SignupPage() {
   const [password, setPassword] = React.useState("");
   const [dateOfBirth, setDateOfBirth] = React.useState("");
   const [displayName, setDisplayName] = React.useState("");
-  const [region, setRegion] = React.useState<string>("Greater London");
+  const [region, setRegion] = React.useState<string>(REGIONS[0]);
   const [footballCategory, setFootballCategory] = React.useState<string>("MENS");
   const [primaryPosition, setPrimaryPosition] = React.useState<string>("CM");
   const [clubName, setClubName] = React.useState("");

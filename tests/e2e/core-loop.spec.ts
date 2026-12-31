@@ -112,7 +112,7 @@ test.describe("Touchline Core Loop & Safeguarding", () => {
         ageGroupLabel: "Senior",
         genderCategory: "MENS",
         competitionLevel: "Regional Amateur",
-        region: "Midlands",
+        region: "Delhi NCR",
         trialDate: "2027-04-10",
         trialTime: "19:00",
         venue: "Station Road",

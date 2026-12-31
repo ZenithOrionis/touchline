@@ -363,7 +363,7 @@ export function PlayerProfileEditClient({
                     id="edit-nationality"
                     value={nationality}
                     onChange={(e) => setNationality(e.target.value)}
-                    placeholder="e.g. England"
+                    placeholder="e.g. India"
                   />
                 </div>
                 <div className="space-y-1.5">

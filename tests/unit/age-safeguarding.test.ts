@@ -13,7 +13,7 @@ function makeTarget(overrides?: Partial<SafeguardingPlayerTarget>): Safeguarding
     userId: "user-minor",
     displayName: "Jayden Cole",
     avatarUrl: null,
-    region: "Greater London",
+    region: "Mumbai & Maharashtra",
     nationality: "England",
     footballCategory: "MENS",
     primaryPosition: "RW",
@@ -151,7 +151,7 @@ describe("Minor profile safeguarding & redaction", () => {
     const dto = serializeSafePlayerProfile(verifiedClubViewer, makeTarget(), refDate);
     expect(dto.isMinor).toBe(true);
     expect(dto.ageGroup).toBe("U16");
-    expect(dto.region).toBe("Greater London");
+    expect(dto.region).toBe("Mumbai & Maharashtra");
     expect(dto.nationality).toBeNull();
     expect(dto.heightCm).toBeNull();
     expect(dto.weightKg).toBeNull();

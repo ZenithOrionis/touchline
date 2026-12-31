@@ -65,7 +65,7 @@ export function TrialFormClient({
   const [competitionLevel, setCompetitionLevel] = React.useState(
     initial?.competitionLevel ?? "Semi-Professional"
   );
-  const [region, setRegion] = React.useState(initial?.region ?? "Greater London");
+  const [region, setRegion] = React.useState(initial?.region ?? REGIONS[0]);
   const [trialDate, setTrialDate] = React.useState(initial?.trialDate ?? "");
   const [trialTime, setTrialTime] = React.useState(initial?.trialTime ?? "19:00");
   const [venue, setVenue] = React.useState(initial?.venue ?? "");

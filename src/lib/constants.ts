@@ -55,15 +55,16 @@ export const APPLICATION_STATUSES = [
 export type ApplicationStatus = (typeof APPLICATION_STATUSES)[number];
 
 export const REGIONS = [
-  "Greater London",
-  "North West",
-  "Midlands",
-  "Yorkshire",
-  "South East",
-  "South West",
-  "North East",
-  "Scotland",
-  "Wales",
+  "Mumbai & Maharashtra",
+  "Bengaluru & Karnataka",
+  "Kolkata & West Bengal",
+  "Delhi NCR",
+  "Goa",
+  "Kerala",
+  "North East India",
+  "Odisha",
+  "Punjab & Chandigarh",
+  "Tamil Nadu",
 ] as const;
 
 export const COMPETITION_LEVELS = [
