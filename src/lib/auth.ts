@@ -4,7 +4,9 @@ import { prisma } from "./db";
 import type { Role } from "./constants";
 
 const COOKIE_NAME = "touchline_session";
+const OAUTH_PENDING_COOKIE = "touchline_google_pending";
 const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+const OAUTH_PENDING_MAX_AGE_SECONDS = 60 * 15; // 15 minutes
 
 function getSecret(): string {
   return process.env.SESSION_SECRET || "touchline-dev-session-secret-change-in-production";
@@ -33,7 +35,7 @@ interface SessionPayload {
   exp: number;
 }
 
-function signPayload(payload: SessionPayload): string {
+function signObject(payload: object): string {
   const encoded = Buffer.from(JSON.stringify(payload), "utf8").toString("base64url");
   const sig = crypto
     .createHmac("sha256", getSecret())
@@ -42,7 +44,7 @@ function signPayload(payload: SessionPayload): string {
   return `${encoded}.${sig}`;
 }
 
-export function verifySessionToken(token: string): SessionPayload | null {
+function verifySignedObject<T extends { exp: number }>(token: string): T | null {
   const parts = token.split(".");
   if (parts.length !== 2) return null;
   const [encoded, sig] = parts;
@@ -60,11 +62,8 @@ export function verifySessionToken(token: string): SessionPayload | null {
   }
 
   try {
-    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as SessionPayload;
-    if (!parsed.userId || typeof parsed.sessionVersion !== "number" || typeof parsed.exp !== "number") {
-      return null;
-    }
-    if (Date.now() > parsed.exp) {
+    const parsed = JSON.parse(Buffer.from(encoded, "base64url").toString("utf8")) as T;
+    if (typeof parsed.exp !== "number" || Date.now() > parsed.exp) {
       return null;
     }
     return parsed;
@@ -73,8 +72,16 @@ export function verifySessionToken(token: string): SessionPayload | null {
   }
 }
 
+export function verifySessionToken(token: string): SessionPayload | null {
+  const parsed = verifySignedObject<SessionPayload>(token);
+  if (!parsed || !parsed.userId || typeof parsed.sessionVersion !== "number") {
+    return null;
+  }
+  return parsed;
+}
+
 export async function setSessionCookie(userId: string, sessionVersion: number): Promise<void> {
-  const token = signPayload({
+  const token = signObject({
     userId,
     sessionVersion,
     exp: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
@@ -92,6 +99,48 @@ export async function setSessionCookie(userId: string, sessionVersion: number): 
 export async function clearSessionCookie(): Promise<void> {
   const cookieStore = await cookies();
   cookieStore.delete(COOKIE_NAME);
+}
+
+interface PendingOAuthPayload {
+  email: string;
+  name: string;
+  exp: number;
+}
+
+export async function setPendingOAuthCookie(data: {
+  email: string;
+  name: string;
+}): Promise<void> {
+  const token = signObject({
+    email: data.email.toLowerCase(),
+    name: data.name,
+    exp: Date.now() + OAUTH_PENDING_MAX_AGE_SECONDS * 1000,
+  });
+  const cookieStore = await cookies();
+  cookieStore.set(OAUTH_PENDING_COOKIE, token, {
+    httpOnly: true,
+    sameSite: "lax",
+    path: "/",
+    maxAge: OAUTH_PENDING_MAX_AGE_SECONDS,
+    secure: process.env.NODE_ENV === "production",
+  });
+}
+
+export async function getPendingOAuthCookie(): Promise<{
+  email: string;
+  name: string;
+} | null> {
+  const cookieStore = await cookies();
+  const raw = cookieStore.get(OAUTH_PENDING_COOKIE)?.value;
+  if (!raw) return null;
+  const parsed = verifySignedObject<PendingOAuthPayload>(raw);
+  if (!parsed || !parsed.email) return null;
+  return { email: parsed.email, name: parsed.name || "" };
+}
+
+export async function clearPendingOAuthCookie(): Promise<void> {
+  const cookieStore = await cookies();
+  cookieStore.delete(OAUTH_PENDING_COOKIE);
 }
 
 export interface SessionClubInfo {

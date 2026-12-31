@@ -10,6 +10,7 @@ import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 import { COMPETITION_LEVELS, FOOTBALL_CATEGORIES, POSITIONS, REGIONS } from "@/lib/constants";
 
 type SignupRole = "PLAYER" | "GUARDIAN" | "CLUB_ADMIN";
@@ -83,6 +84,17 @@ export default function SignupPage() {
           </CardDescription>
         </CardHeader>
         <CardContent>
+          <div className="mb-5 space-y-4">
+            <GoogleSignInButton label="Continue with Google" />
+            <div className="relative flex items-center">
+              <div className="flex-grow border-t" />
+              <span className="mx-3 shrink text-xs uppercase tracking-wider text-muted-foreground">
+                or register with email
+              </span>
+              <div className="flex-grow border-t" />
+            </div>
+          </div>
+
           {/* Role selector */}
           <div role="tablist" aria-label="Account role" className="mb-6 grid grid-cols-3 gap-2 rounded-lg bg-pitch-50 p-1">
             {(

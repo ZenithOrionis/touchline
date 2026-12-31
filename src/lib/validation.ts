@@ -24,9 +24,7 @@ const optionalUrl = z
     "Must be a valid http(s) URL"
   );
 
-export const signupSchema = z.object({
-  email: z.string().trim().email("Valid email required").toLowerCase(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+const baseOnboardingFields = {
   role: z.enum(["PLAYER", "GUARDIAN", "CLUB_ADMIN"]),
   dateOfBirth: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
     message: "Valid date of birth required",
@@ -41,7 +39,15 @@ export const signupSchema = z.object({
   clubLocation: z.string().trim().min(2).max(80).optional(),
   clubDescription: z.string().trim().max(600).optional(),
   guardianInviteCode: z.string().trim().optional(),
+};
+
+export const signupSchema = z.object({
+  email: z.string().trim().email("Valid email required").toLowerCase(),
+  password: z.string().min(8, "Password must be at least 8 characters"),
+  ...baseOnboardingFields,
 });
+
+export const googleOnboardingSchema = z.object(baseOnboardingFields);
 
 export const loginSchema = z.object({
   email: z.string().trim().email().toLowerCase(),

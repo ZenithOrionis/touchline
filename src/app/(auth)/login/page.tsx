@@ -8,6 +8,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { DemoLoginPanel } from "@/components/auth/DemoLoginPanel";
+import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 export default function LoginPage() {
   const router = useRouter();
@@ -15,6 +16,13 @@ export default function LoginPage() {
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
   const [loading, setLoading] = React.useState(false);
+
+  React.useEffect(() => {
+    const paramError = new URLSearchParams(window.location.search).get("error");
+    if (paramError) {
+      setError(paramError);
+    }
+  }, []);
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -53,7 +61,17 @@ export default function LoginPage() {
             Enter your email and password, or pick a seeded prototype role below.
           </CardDescription>
         </CardHeader>
-        <CardContent>
+        <CardContent className="space-y-5">
+          <GoogleSignInButton label="Sign in with Google" />
+
+          <div className="relative flex items-center py-1">
+            <div className="flex-grow border-t" />
+            <span className="mx-3 shrink text-xs uppercase tracking-wider text-muted-foreground">
+              or with email
+            </span>
+            <div className="flex-grow border-t" />
+          </div>
+
           <form onSubmit={handleSubmit} className="space-y-4">
             {error && (
               <div role="alert" className="rounded-md border border-red-200 bg-red-50 px-3 py-2 text-sm text-red-800">
