@@ -4,6 +4,7 @@ import * as React from "react";
 import { useRouter } from "next/navigation";
 import { Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { uploadImageFile } from "@/lib/upload-client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
@@ -19,15 +20,12 @@ export function PostComposerClient({ label }: { label: string }) {
 
   async function handleUpload(file: File) {
     setError(null);
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "Upload failed");
+    const result = await uploadImageFile(file);
+    if (!result.ok) {
+      setError(result.error);
       return;
     }
-    setImageUrl(data.url);
+    setImageUrl(result.url);
   }
 
   async function handleSubmit(e: React.FormEvent) {

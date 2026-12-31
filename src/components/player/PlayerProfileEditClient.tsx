@@ -5,6 +5,7 @@ import Link from "next/link";
 import { useRouter } from "next/navigation";
 import { ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
+import { uploadImageFile } from "@/lib/upload-client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -70,16 +71,13 @@ export function PlayerProfileEditClient({
 
   async function uploadImage(file: File, target: "avatar" | "achievement") {
     setError(null);
-    const fd = new FormData();
-    fd.append("file", file);
-    const res = await fetch("/api/upload", { method: "POST", body: fd });
-    const data = await res.json();
-    if (!res.ok) {
-      setError(data.error ?? "Upload failed");
+    const result = await uploadImageFile(file);
+    if (!result.ok) {
+      setError(result.error);
       return;
     }
-    if (target === "avatar") setAvatarUrl(data.url);
-    else setAchImageUrl(data.url);
+    if (target === "avatar") setAvatarUrl(result.url);
+    else setAchImageUrl(result.url);
   }
 
   async function handleProfileSave(e: React.FormEvent) {

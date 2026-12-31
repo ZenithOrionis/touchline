@@ -1,11 +1,9 @@
 import crypto from "node:crypto";
-import fs from "node:fs/promises";
-import path from "node:path";
 import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
+import { prisma } from "@/lib/db";
 import { requireAuthenticated } from "@/lib/permissions";
 
-const UPLOAD_DIR = path.join(process.cwd(), "storage", "uploads");
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
 const ALLOWED_TYPES: Record<string, string> = {
   "image/png": ".png",
@@ -17,8 +15,11 @@ export async function POST(request: Request) {
   try {
     const user = await getCurrentUser();
     const auth = requireAuthenticated(user);
-    if (!auth.allowed) {
-      return NextResponse.json({ error: auth.reason }, { status: auth.status });
+    if (!auth.allowed || !user) {
+      return NextResponse.json(
+        { error: auth.allowed ? "Authentication required" : auth.reason },
+        { status: auth.allowed ? 401 : auth.status }
+      );
     }
 
     const formData = await request.formData();
@@ -42,11 +43,17 @@ export async function POST(request: Request) {
       );
     }
 
-    await fs.mkdir(UPLOAD_DIR, { recursive: true });
     const filename = `${crypto.randomUUID()}${ext}`;
-    const targetPath = path.join(UPLOAD_DIR, filename);
-    const arrayBuffer = await file.arrayBuffer();
-    await fs.writeFile(targetPath, Buffer.from(arrayBuffer));
+    const bytes = Buffer.from(await file.arrayBuffer());
+
+    await prisma.uploadedFile.create({
+      data: {
+        filename,
+        mimeType: file.type,
+        data: bytes,
+        uploadedById: user.id,
+      },
+    });
 
     return NextResponse.json({ url: `/api/uploads/${filename}` }, { status: 201 });
   } catch (err) {

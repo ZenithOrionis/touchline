@@ -1,7 +1,6 @@
 "use client";
 
 import * as React from "react";
-import { useRouter } from "next/navigation";
 import { ShieldAlert, ShieldCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -21,7 +20,6 @@ export function GoogleOnboardingClient({
   email: string;
   suggestedName: string;
 }) {
-  const router = useRouter();
   const [role, setRole] = React.useState<OnboardingRole>("PLAYER");
   const [displayName, setDisplayName] = React.useState(suggestedName);
   const [dateOfBirth, setDateOfBirth] = React.useState("");
@@ -61,16 +59,16 @@ export function GoogleOnboardingClient({
       const data = await res.json();
       if (!res.ok) {
         setError(data.error ?? "Could not complete Google sign-up");
+        setLoading(false);
         return;
       }
 
-      if (role === "GUARDIAN") router.push("/guardian");
-      else if (role === "CLUB_ADMIN") router.push("/club/edit");
-      else router.push("/profile/edit");
-      router.refresh();
+      // Full navigation prevents duplicate submit or App Router refresh racing after the pending cookie is cleared
+      if (role === "GUARDIAN") window.location.assign("/guardian");
+      else if (role === "CLUB_ADMIN") window.location.assign("/club/edit");
+      else window.location.assign("/profile/edit");
     } catch {
       setError("Network error completing Google sign-up");
-    } finally {
       setLoading(false);
     }
   }

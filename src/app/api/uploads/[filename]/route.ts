@@ -58,6 +58,21 @@ export async function GET(
       }
     }
 
+    const stored = await prisma.uploadedFile.findUnique({
+      where: { filename },
+      select: { data: true, mimeType: true },
+    });
+
+    if (stored) {
+      return new NextResponse(new Uint8Array(stored.data), {
+        status: 200,
+        headers: {
+          "Content-Type": stored.mimeType || mimeFromExt(filename),
+          "Cache-Control": "private, max-age=300",
+        },
+      });
+    }
+
     const filePath = path.join(UPLOAD_DIR, filename);
     const data = await fs.readFile(filePath);
     return new NextResponse(data, {

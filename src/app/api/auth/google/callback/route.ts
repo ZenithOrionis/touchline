@@ -1,6 +1,6 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { setPendingOAuthCookie, setSessionCookie } from "@/lib/auth";
+import { clearSessionCookie, setPendingOAuthCookie, setSessionCookie } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 function safeOrigin(request: NextRequest): string {
@@ -88,7 +88,8 @@ export async function GET(request: NextRequest) {
     return NextResponse.redirect(`${origin}/feed`);
   }
 
-  // First-time Google sign-in: must complete Touchline safeguarding onboarding (DOB + role)
+  // First-time Google sign-in: clear any previous Touchline session and enforce safeguarding onboarding
+  await clearSessionCookie();
   await setPendingOAuthCookie({ email, name: displayName });
   return NextResponse.redirect(`${origin}/signup/google`);
 }

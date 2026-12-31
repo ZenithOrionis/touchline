@@ -314,3 +314,14 @@ model Report {
   @@index([reporterUserId])
   @@index([resolvedByUserId])
 }
+
+model UploadedFile {
+  id           String   @id @default(cuid())
+  filename     String   @unique
+  mimeType     String
+  data         Bytes
+  uploadedById String?
+  createdAt    DateTime @default(now())
+
+  @@index([uploadedById])
+}
