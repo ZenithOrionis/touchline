@@ -161,6 +161,37 @@ export function canFollowPlayer(
   return { allowed: true, status: 200 };
 }
 
+/** Post author, club admin of a club post, or platform admin may delete a post. */
+export function canDeleteFeedPost(
+  user: SessionUser | null,
+  post: { authorUserId: string; clubId: string | null }
+): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (user.role === "PLATFORM_ADMIN") {
+    return { allowed: true, status: 200 };
+  }
+
+  if (post.authorUserId === user.id) {
+    return { allowed: true, status: 200 };
+  }
+
+  if (
+    post.clubId &&
+    user.role === "CLUB_ADMIN" &&
+    user.clubs.some((c) => c.clubId === post.clubId)
+  ) {
+    return { allowed: true, status: 200 };
+  }
+
+  return {
+    allowed: false,
+    status: 403,
+    reason: "You do not have permission to delete this post",
+  };
+}
+
 export function canAccessAdminQueue(user: SessionUser | null): PermissionResult {
   const auth = requireAuthenticated(user);
   if (!auth.allowed || !user) return auth;

@@ -5,6 +5,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { canViewPlayerProfile, serializeSafePlayerProfile } from "@/lib/safeguarding";
 import { calculateProfileCompleteness } from "@/lib/completeness";
 import { isMinor } from "@/lib/age";
+import { canCommentOnFeedPost } from "@/lib/permissions";
+import { fetchPlayerProfilePosts, getViewerAuthorIdentity } from "@/lib/feed-posts";
 import { ScoutingCardView } from "@/components/player/ScoutingCard";
 import { Button } from "@/components/ui/button";
 
@@ -98,6 +100,11 @@ export default async function PlayerProfilePage({
   let followerCount = 0;
   let followingCount = 0;
   let isFollowing = false;
+  const [posts, viewerIdentity] = await Promise.all([
+    profileIsMinor ? Promise.resolve([]) : fetchPlayerProfilePosts(profile.id, viewer),
+    getViewerAuthorIdentity(viewer),
+  ]);
+
   if (!profileIsMinor) {
     const [followers, following, viewerFollow] = await Promise.all([
       prisma.follow.count({ where: { playerProfileId: profile.id } }),
@@ -153,6 +160,10 @@ export default async function PlayerProfilePage({
       followerCount={followerCount}
       followingCount={followingCount}
       isFollowing={isFollowing}
+      posts={posts}
+      canComment={canCommentOnFeedPost(viewer).allowed}
+      viewerIdentity={viewerIdentity}
+      viewerPlayerProfileId={viewer?.playerProfileId ?? null}
     />
   );
 }

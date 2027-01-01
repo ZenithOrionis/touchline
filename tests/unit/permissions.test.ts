@@ -3,6 +3,7 @@ import {
   canAccessAdminQueue,
   canCommentOnFeedPost,
   canCreateOrEditTrial,
+  canDeleteFeedPost,
   canFollowPlayer,
   canManageClubApplicants,
   canPublishFeedPost,
@@ -133,6 +134,30 @@ describe("Server permission enforcement", () => {
         dateOfBirth: new Date("1990-01-01T00:00:00Z"),
       }).allowed
     ).toBe(false);
+  });
+
+  it("allows author, owning club admin, or platform admin to delete posts, blocks others", () => {
+    const owner = makeClubAdmin("VERIFIED", "club-a");
+    const otherUser: SessionUser = {
+      id: "other-user",
+      email: "other@touchline.demo",
+      role: "PLAYER",
+      dateOfBirth: new Date("2000-01-01T00:00:00Z"),
+      suspended: false,
+      playerProfileId: "prof-other",
+      consentStatus: "NOT_REQUIRED",
+      clubs: [],
+      linkedMinorUserIds: [],
+    };
+    const post = { authorUserId: "author-1", clubId: "club-a" };
+
+    expect(canDeleteFeedPost(null, post).allowed).toBe(false);
+    expect(canDeleteFeedPost(otherUser, post).allowed).toBe(false);
+    expect(canDeleteFeedPost({ ...otherUser, id: "author-1" }, post).allowed).toBe(true);
+    expect(canDeleteFeedPost(owner, post).allowed).toBe(true);
+    expect(
+      canDeleteFeedPost({ ...otherUser, role: "PLATFORM_ADMIN" }, post).allowed
+    ).toBe(true);
   });
 
   it("restricts admin queue to PLATFORM_ADMIN", () => {

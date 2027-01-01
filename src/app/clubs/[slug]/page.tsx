@@ -1,12 +1,15 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Calendar, CheckCircle2, Clock, MapPin, ShieldAlert, Video } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, MapPin, ShieldAlert } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
+import { canCommentOnFeedPost } from "@/lib/permissions";
+import { fetchClubProfilePosts, getViewerAuthorIdentity } from "@/lib/feed-posts";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FollowClubButton } from "@/components/club/FollowClubButton";
+import { PostsSectionClient } from "@/components/shared/PostsSectionClient";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { formatDateShort } from "@/lib/utils";
 
@@ -28,10 +31,6 @@ export default async function ClubPage({
         where: { status: "OPEN" },
         orderBy: { trialDate: "asc" },
       },
-      posts: {
-        orderBy: { createdAt: "desc" },
-        take: 10,
-      },
       _count: { select: { followers: true } },
     },
   });
@@ -39,9 +38,11 @@ export default async function ClubPage({
   if (!club) notFound();
 
   const isClubAdmin = viewer?.clubs.some((c) => c.clubId === club.id) ?? false;
-  const isFollowing = viewer
-    ? Boolean(
-        await prisma.follow.findUnique({
+  const [clubPosts, viewerIdentity, followRow] = await Promise.all([
+    fetchClubProfilePosts(club.id, viewer),
+    getViewerAuthorIdentity(viewer),
+    viewer
+      ? prisma.follow.findUnique({
           where: {
             followerUserId_clubId: {
               followerUserId: viewer.id,
@@ -49,8 +50,9 @@ export default async function ClubPage({
             },
           },
         })
-      )
-    : false;
+      : Promise.resolve(null),
+  ]);
+  const isFollowing = Boolean(followRow);
 
   return (
     <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
@@ -204,52 +206,22 @@ export default async function ClubPage({
             </CardContent>
           </Card>
 
-          <Card>
-            <CardHeader>
-              <CardTitle className="text-xl uppercase text-pitch-900">
-                Club Updates ({club.posts.length})
-              </CardTitle>
-            </CardHeader>
-            <CardContent className="space-y-3">
-              {club.posts.length === 0 ? (
-                <p className="text-sm text-muted-foreground">No club posts yet.</p>
-              ) : (
-                club.posts.map((post) => (
-                  <div key={post.id} id={`post-${post.id}`} className="scroll-mt-24 rounded-lg border p-4 space-y-2.5">
-                    <div className="flex items-start justify-between gap-2">
-                      <p className="text-xs text-muted-foreground">{formatDateShort(post.createdAt)}</p>
-                      <ReportDialog
-                        targetType="POST"
-                        targetId={post.id}
-                        targetLabel="post"
-                        isAuthenticated={Boolean(viewer)}
-                        compact
-                      />
-                    </div>
-                    <p className="whitespace-pre-line text-sm text-foreground">{post.body}</p>
-                    {post.imageUrl && (
-                      <img
-                        src={post.imageUrl}
-                        alt="Club post attachment"
-                        className="block h-auto w-auto max-h-[34rem] max-w-full rounded-md border"
-                      />
-                    )}
-                    {post.videoUrl && (
-                      <a
-                        href={post.videoUrl}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-pitch-800 underline"
-                      >
-                        <Video className="h-3.5 w-3.5" />
-                        Watch linked video
-                      </a>
-                    )}
-                  </div>
-                ))
-              )}
-            </CardContent>
-          </Card>
+          <PostsSectionClient
+            title="Club Updates"
+            initialPosts={clubPosts}
+            emptyMessage="No club posts yet."
+            isAuthenticated={Boolean(viewer)}
+            canComment={canCommentOnFeedPost(viewer).allowed}
+            viewerIdentity={viewerIdentity}
+            viewerPlayerProfileId={viewer?.playerProfileId ?? null}
+            headerAction={
+              isClubAdmin ? (
+                <Button asChild variant="outline" size="sm">
+                  <Link href="/feed">Publish Club Update</Link>
+                </Button>
+              ) : undefined
+            }
+          />
         </div>
       </div>
     </div>

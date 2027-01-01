@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import { Check, Heart, MessageCircle, Share2, Trash2, UserCheck, UserPlus, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -17,18 +18,23 @@ export function FeedPostCard({
   canComment,
   viewerIdentity,
   viewerPlayerProfileId,
+  isAuthenticated = true,
   isFollowingAuthor = false,
   onToggleFollowPlayer,
   onPostUpdated,
+  onPostDeleted,
 }: {
   post: FeedPostItem;
   canComment: boolean;
   viewerIdentity: ViewerAuthorIdentity;
   viewerPlayerProfileId: string | null;
+  isAuthenticated?: boolean;
   isFollowingAuthor?: boolean;
   onToggleFollowPlayer?: (playerProfileId: string) => Promise<void>;
   onPostUpdated?: (updated: FeedPostItem) => void;
+  onPostDeleted?: (postId: string) => void;
 }) {
+  const router = useRouter();
   const [liked, setLiked] = React.useState(post.likedByMe);
   const [likeCount, setLikeCount] = React.useState(post.likeCount);
   const likeSeqRef = React.useRef(0);
@@ -37,6 +43,8 @@ export function FeedPostCard({
   const [showComments, setShowComments] = React.useState(post.comments.length > 0);
   const [commentText, setCommentText] = React.useState("");
   const [deletingCommentId, setDeletingCommentId] = React.useState<string | null>(null);
+  const [confirmDeletePost, setConfirmDeletePost] = React.useState(false);
+  const [deletingPost, setDeletingPost] = React.useState(false);
   const [followingBusy, setFollowingBusy] = React.useState(false);
 
   const [copied, setCopied] = React.useState(false);
@@ -50,6 +58,10 @@ export function FeedPostCard({
   }, [post.id, post.likedByMe, post.likeCount, post.comments]);
 
   async function handleToggleLike() {
+    if (!isAuthenticated) {
+      router.push("/login");
+      return;
+    }
     const reqSeq = ++likeSeqRef.current;
     const prevLiked = liked;
     const prevCount = likeCount;
@@ -292,13 +304,74 @@ export function FeedPostCard({
             </div>
           </div>
 
-          <ReportDialog
-            targetType="POST"
-            targetId={post.id}
-            targetLabel="post"
-            isAuthenticated
-            compact
-          />
+          <div className="flex items-center gap-1 shrink-0">
+            {post.canDelete && (
+              confirmDeletePost ? (
+                <div className="flex items-center gap-1">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="destructive"
+                    disabled={deletingPost}
+                    onClick={async () => {
+                      setError(null);
+                      setDeletingPost(true);
+                      try {
+                        const res = await fetch(`/api/posts/${post.id}`, {
+                          method: "DELETE",
+                        });
+                        const data = await res.json();
+                        if (!res.ok) {
+                          setError(data.error ?? "Could not delete post");
+                          setConfirmDeletePost(false);
+                          return;
+                        }
+                        onPostDeleted?.(post.id);
+                        router.refresh();
+                      } catch {
+                        setError("Network error deleting post");
+                        setConfirmDeletePost(false);
+                      } finally {
+                        setDeletingPost(false);
+                      }
+                    }}
+                    className="h-7 px-2 text-xs"
+                  >
+                    {deletingPost ? "Deleting..." : "Confirm"}
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="ghost"
+                    disabled={deletingPost}
+                    onClick={() => setConfirmDeletePost(false)}
+                    className="h-7 px-2 text-xs"
+                  >
+                    Cancel
+                  </Button>
+                </div>
+              ) : (
+                <Button
+                  type="button"
+                  size="icon"
+                  variant="ghost"
+                  aria-label="Delete post"
+                  title="Delete post"
+                  onClick={() => setConfirmDeletePost(true)}
+                  className="h-8 w-8 text-muted-foreground hover:text-destructive"
+                >
+                  <Trash2 className="h-4 w-4" />
+                </Button>
+              )
+            )}
+            <ReportDialog
+              targetType="POST"
+              targetId={post.id}
+              targetLabel="post"
+              isAuthenticated={isAuthenticated}
+              compact
+            />
+          </div>
         </div>
 
         <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
@@ -460,7 +533,14 @@ export function FeedPostCard({
               </div>
             )}
 
-            {canComment ? (
+            {!isAuthenticated ? (
+              <p className="text-xs text-muted-foreground">
+                <Link href="/login" className="font-semibold text-pitch-900 underline">
+                  Sign in
+                </Link>{" "}
+                to like or comment on posts.
+              </p>
+            ) : canComment ? (
               <form onSubmit={handleAddComment} className="flex items-center gap-2">
                 <Label htmlFor={`comment-${post.id}`} className="sr-only">
                   Write a comment

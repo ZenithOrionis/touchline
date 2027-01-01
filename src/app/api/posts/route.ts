@@ -4,7 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canPublishFeedPost, requireAuthenticated } from "@/lib/permissions";
 import { createPostSchema } from "@/lib/validation";
 import {
-  COMMENT_USER_INCLUDE,
+  buildPostInclude,
   fetchFeedPostsForUser,
   serializeFeedPost,
 } from "@/lib/feed-posts";
@@ -61,19 +61,7 @@ export async function POST(request: Request) {
         imageUrl: parsed.data.imageUrl ?? null,
         videoUrl: parsed.data.videoUrl ?? null,
       },
-      include: {
-        club: { select: { id: true, name: true, slug: true, crestUrl: true } },
-        playerProfile: {
-          include: { user: { select: { dateOfBirth: true } } },
-        },
-        _count: { select: { likes: true, comments: true } },
-        likes: { where: { userId: user.id }, select: { id: true } },
-        comments: {
-          include: COMMENT_USER_INCLUDE,
-          orderBy: { createdAt: "asc" },
-          take: 25,
-        },
-      },
+      include: buildPostInclude(user.id),
     });
 
     const post = serializeFeedPost(created, user);

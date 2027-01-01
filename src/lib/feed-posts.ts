@@ -1,5 +1,6 @@
 import { prisma } from "./db";
 import { isMinor } from "./age";
+import { canDeleteFeedPost } from "./permissions";
 import type { SessionUser } from "./auth";
 
 export interface FeedCommentItem {
@@ -30,6 +31,7 @@ export interface FeedPostItem {
   likedByMe: boolean;
   commentCount: number;
   comments: FeedCommentItem[];
+  canDelete: boolean;
 }
 
 export interface ViewerAuthorIdentity {
@@ -84,6 +86,26 @@ export const COMMENT_USER_INCLUDE = {
     },
   },
 } as const;
+
+export function buildPostInclude(viewerId: string | null) {
+  return {
+    author: { select: { suspended: true } },
+    club: { select: { id: true, name: true, slug: true, crestUrl: true } },
+    playerProfile: {
+      include: { user: { select: { dateOfBirth: true } } },
+    },
+    _count: { select: { likes: true, comments: true } },
+    likes: {
+      where: { userId: viewerId ?? "__none__" },
+      select: { id: true },
+    },
+    comments: {
+      include: COMMENT_USER_INCLUDE,
+      orderBy: { createdAt: "asc" as const },
+      take: 25,
+    },
+  };
+}
 
 export function resolvePublicAuthorIdentity(user: {
   role: string;
@@ -208,6 +230,7 @@ export async function loadVisibleFeedPost(postId: string) {
 export function serializeFeedPost(
   post: {
     id: string;
+    authorUserId: string;
     body: string;
     imageUrl: string | null;
     videoUrl: string | null;
@@ -245,7 +268,7 @@ export function serializeFeedPost(
       };
     }>;
   },
-  viewer: SessionUser
+  viewer: SessionUser | null
 ): FeedPostItem {
   const isClub = Boolean(post.club);
   const comments = post.comments
@@ -275,15 +298,28 @@ export function serializeFeedPost(
           : null,
     authorAvatarUrl: post.club?.crestUrl ?? post.playerProfile?.avatarUrl ?? null,
     likeCount: post._count.likes,
-    likedByMe: post.likes.length > 0,
+    likedByMe: Boolean(viewer && post.likes.length > 0),
     commentCount: comments.length,
     comments,
+    canDelete: canDeleteFeedPost(viewer, {
+      authorUserId: post.authorUserId,
+      clubId: post.clubId,
+    }).allowed,
   };
 }
 
 export async function getViewerAuthorIdentity(
-  viewer: SessionUser
+  viewer: SessionUser | null
 ): Promise<ViewerAuthorIdentity> {
+  if (!viewer) {
+    return {
+      authorName: "Visitor",
+      authorBadge: "Visitor",
+      authorHref: null,
+      authorAvatarUrl: null,
+    };
+  }
+
   const user = await prisma.user.findUnique({
     where: { id: viewer.id },
     select: {
@@ -327,23 +363,7 @@ export async function fetchFeedPostsForUser(
         visiblePlayerCondition,
       ],
     },
-    include: {
-      author: { select: { suspended: true } },
-      club: { select: { id: true, name: true, slug: true, crestUrl: true } },
-      playerProfile: {
-        include: { user: { select: { dateOfBirth: true } } },
-      },
-      _count: { select: { likes: true, comments: true } },
-      likes: {
-        where: { userId: viewer.id },
-        select: { id: true },
-      },
-      comments: {
-        include: COMMENT_USER_INCLUDE,
-        orderBy: { createdAt: "asc" },
-        take: 25,
-      },
-    },
+    include: buildPostInclude(viewer.id),
     orderBy: { createdAt: "desc" },
     take: 50,
   });
@@ -355,6 +375,42 @@ export async function fetchFeedPostsForUser(
   }
 
   return items;
+}
+
+/** Loads posts authored by a specific player profile (call after verifying profile access). */
+export async function fetchPlayerProfilePosts(
+  playerProfileId: string,
+  viewer: SessionUser | null
+): Promise<FeedPostItem[]> {
+  const posts = await prisma.post.findMany({
+    where: {
+      playerProfileId,
+      author: { suspended: false },
+    },
+    include: buildPostInclude(viewer?.id ?? null),
+    orderBy: { createdAt: "desc" },
+    take: 30,
+  });
+
+  return posts.map((post) => serializeFeedPost(post, viewer));
+}
+
+/** Loads posts authored by a specific club for the club page. */
+export async function fetchClubProfilePosts(
+  clubId: string,
+  viewer: SessionUser | null
+): Promise<FeedPostItem[]> {
+  const posts = await prisma.post.findMany({
+    where: {
+      clubId,
+      author: { suspended: false },
+    },
+    include: buildPostInclude(viewer?.id ?? null),
+    orderBy: { createdAt: "desc" },
+    take: 25,
+  });
+
+  return posts.map((post) => serializeFeedPost(post, viewer));
 }
 
 /** Loads discoverable public adult players (never minors or the viewer themselves) for feed following. */

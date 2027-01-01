@@ -5,7 +5,9 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { FollowPlayerButton } from "@/components/player/FollowPlayerButton";
+import { PostsSectionClient } from "@/components/shared/PostsSectionClient";
 import type { SafePlayerProfileDTO } from "@/lib/safeguarding";
+import type { FeedPostItem, ViewerAuthorIdentity } from "@/lib/feed-posts";
 import { formatDateShort } from "@/lib/utils";
 
 export interface ScoutingCardCareerItem {
@@ -39,6 +41,10 @@ export function ScoutingCardView({
   followerCount = 0,
   followingCount = 0,
   isFollowing = false,
+  posts = [],
+  canComment = false,
+  viewerIdentity,
+  viewerPlayerProfileId = null,
 }: {
   profile: SafePlayerProfileDTO;
   career: ScoutingCardCareerItem[];
@@ -49,6 +55,10 @@ export function ScoutingCardView({
   followerCount?: number;
   followingCount?: number;
   isFollowing?: boolean;
+  posts?: FeedPostItem[];
+  canComment?: boolean;
+  viewerIdentity?: ViewerAuthorIdentity;
+  viewerPlayerProfileId?: string | null;
 }) {
   const isOpenToTrials = profile.availability === "OPEN_TO_TRIALS";
 
@@ -308,6 +318,30 @@ export function ScoutingCardView({
           )}
         </CardContent>
       </Card>
+
+      {/* Player Posts (Public Adult Accounts) */}
+      {!profile.isMinor && viewerIdentity && (
+        <PostsSectionClient
+          title="Posts"
+          initialPosts={posts}
+          emptyMessage={
+            isOwner
+              ? "You have not published any posts yet."
+              : "No posts published yet."
+          }
+          isAuthenticated={isAuthenticated}
+          canComment={canComment}
+          viewerIdentity={viewerIdentity}
+          viewerPlayerProfileId={viewerPlayerProfileId}
+          headerAction={
+            isOwner ? (
+              <Button asChild variant="outline" size="sm">
+                <Link href="/feed">Share Post on Feed</Link>
+              </Button>
+            ) : undefined
+          }
+        />
+      )}
     </div>
   );
 }

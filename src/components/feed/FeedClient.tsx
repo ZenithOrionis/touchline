@@ -351,6 +351,10 @@ export function FeedClient({
                       prev.map((item) => (item.id === updated.id ? updated : item))
                     );
                   }}
+                  onPostDeleted={(postId) => {
+                    lastMutationAtRef.current = Date.now();
+                    setPosts((prev) => prev.filter((item) => item.id !== postId));
+                  }}
                 />
               ))}
             </div>
