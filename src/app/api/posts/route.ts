@@ -3,7 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canPublishFeedPost, requireAuthenticated } from "@/lib/permissions";
 import { createPostSchema } from "@/lib/validation";
-import { isMinor } from "@/lib/age";
+import { fetchFeedPostsForUser } from "@/lib/feed-posts";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -18,33 +18,8 @@ export async function GET() {
   });
   const followedClubIds = follows.map((f) => f.clubId).filter((x): x is string => Boolean(x));
 
-  const posts = await prisma.post.findMany({
-    where: {
-      OR: [
-        ...(followedClubIds.length > 0 ? [{ clubId: { in: followedClubIds } }] : []),
-        { playerProfileId: { not: null }, author: { suspended: false } },
-      ],
-    },
-    include: {
-      club: { select: { id: true, name: true, slug: true, crestUrl: true } },
-      playerProfile: {
-        include: { user: { select: { dateOfBirth: true } } },
-      },
-    },
-    orderBy: { createdAt: "desc" },
-    take: 40,
-  });
-
-  // Safeguarding: feed only includes club posts and public adult player posts
-  const filtered = posts.filter((p) => {
-    if (p.clubId) return true;
-    if (p.playerProfile) {
-      return !isMinor(p.playerProfile.user.dateOfBirth);
-    }
-    return false;
-  });
-
-  return NextResponse.json({ posts: filtered });
+  const posts = await fetchFeedPostsForUser(user, followedClubIds);
+  return NextResponse.json({ posts });
 }
 
 export async function POST(request: Request) {

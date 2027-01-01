@@ -1,6 +1,6 @@
 import Link from "next/link";
 import { notFound } from "next/navigation";
-import { Calendar, CheckCircle2, Clock, MapPin, ShieldAlert } from "lucide-react";
+import { Calendar, CheckCircle2, Clock, MapPin, ShieldAlert, Video } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { Badge } from "@/components/ui/badge";
@@ -215,7 +215,7 @@ export default async function ClubPage({
                 <p className="text-sm text-muted-foreground">No club posts yet.</p>
               ) : (
                 club.posts.map((post) => (
-                  <div key={post.id} className="rounded-lg border p-4">
+                  <div key={post.id} id={`post-${post.id}`} className="scroll-mt-24 rounded-lg border p-4 space-y-2.5">
                     <div className="flex items-start justify-between gap-2">
                       <p className="text-xs text-muted-foreground">{formatDateShort(post.createdAt)}</p>
                       <ReportDialog
@@ -226,7 +226,25 @@ export default async function ClubPage({
                         compact
                       />
                     </div>
-                    <p className="mt-1.5 text-sm text-foreground">{post.body}</p>
+                    <p className="whitespace-pre-line text-sm text-foreground">{post.body}</p>
+                    {post.imageUrl && (
+                      <img
+                        src={post.imageUrl}
+                        alt="Club post attachment"
+                        className="h-auto w-auto max-h-[34rem] max-w-full rounded-md border object-contain"
+                      />
+                    )}
+                    {post.videoUrl && (
+                      <a
+                        href={post.videoUrl}
+                        target="_blank"
+                        rel="noopener noreferrer"
+                        className="inline-flex items-center gap-1.5 text-xs font-semibold text-pitch-800 underline"
+                      >
+                        <Video className="h-3.5 w-3.5" />
+                        Watch linked video
+                      </a>
+                    )}
                   </div>
                 ))
               )}

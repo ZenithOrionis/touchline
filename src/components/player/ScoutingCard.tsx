@@ -55,7 +55,7 @@ export function ScoutingCardView({
               <img
                 src={profile.avatarUrl ?? ""}
                 alt={`${profile.displayName} avatar`}
-                className="h-24 w-24 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover"
+                className="h-24 w-24 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover object-top"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">
@@ -262,7 +262,7 @@ export function ScoutingCardView({
                     <img
                       src={item.imageUrl}
                       alt={item.title}
-                      className="mt-2 max-h-48 w-full rounded-md object-cover border"
+                      className="mt-2 h-auto w-auto max-h-96 max-w-full rounded-md border object-contain"
                     />
                   )}
                   {item.videoUrl && (

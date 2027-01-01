@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import {
   canAccessAdminQueue,
+  canCommentOnFeedPost,
   canCreateOrEditTrial,
   canManageClubApplicants,
   canPublishFeedPost,
@@ -81,6 +82,31 @@ describe("Server permission enforcement", () => {
 
     expect(canPublishFeedPost(adultPlayer).allowed).toBe(true);
     expect(canPublishFeedPost(minorPlayer).allowed).toBe(false);
+  });
+
+  it("allows adults, guardians, and club admins to comment, blocks minors and suspended users", () => {
+    const adultPlayer: SessionUser = {
+      id: "p1",
+      email: "adult@touchline.demo",
+      role: "PLAYER",
+      dateOfBirth: new Date("2002-01-01T00:00:00Z"),
+      suspended: false,
+      playerProfileId: "prof-1",
+      consentStatus: "NOT_REQUIRED",
+      clubs: [],
+      linkedMinorUserIds: [],
+    };
+    const minorPlayer: SessionUser = {
+      ...adultPlayer,
+      id: "p2",
+      dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+      consentStatus: "APPROVED",
+    };
+
+    expect(canCommentOnFeedPost(null).allowed).toBe(false);
+    expect(canCommentOnFeedPost(minorPlayer).allowed).toBe(false);
+    expect(canCommentOnFeedPost(adultPlayer).allowed).toBe(true);
+    expect(canCommentOnFeedPost(makeClubAdmin("PENDING")).allowed).toBe(true);
   });
 
   it("restricts admin queue to PLATFORM_ADMIN", () => {

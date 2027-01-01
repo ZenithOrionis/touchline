@@ -158,6 +158,14 @@ export const createPostSchema = z.object({
   videoUrl: optionalUrl,
 });
 
+export const createPostCommentSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Comment cannot be empty")
+    .max(500, "Comment must be 500 characters or fewer"),
+});
+
 export const createReportSchema = z.object({
   targetType: z.enum(REPORT_TARGET_TYPES),
   targetId: z.string().min(1),

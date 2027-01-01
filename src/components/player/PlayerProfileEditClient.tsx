@@ -240,7 +240,7 @@ export function PlayerProfileEditClient({
               <img
                 src={avatarUrl || profile.avatarUrl || ""}
                 alt="Profile avatar preview"
-                className="h-16 w-16 rounded-lg border object-cover"
+                className="h-16 w-16 rounded-lg border object-cover object-top"
               />
               <div>
                 <Label htmlFor="avatar-upload" className="cursor-pointer inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-pitch-50">
@@ -500,6 +500,13 @@ export function PlayerProfileEditClient({
                     </div>
                     <p className="text-xs text-muted-foreground">{formatDateShort(item.date)}</p>
                     <p className="text-xs mt-1">{item.description}</p>
+                    {item.imageUrl && (
+                      <img
+                        src={item.imageUrl}
+                        alt={item.title}
+                        className="mt-2 h-auto w-auto max-h-48 max-w-full rounded-md border object-contain"
+                      />
+                    )}
                   </div>
                   <Button
                     type="button"
@@ -546,6 +553,13 @@ export function PlayerProfileEditClient({
                     if (file) void uploadImage(file, "achievement");
                   }}
                 />
+                {achImageUrl && (
+                  <img
+                    src={achImageUrl}
+                    alt="Achievement upload preview"
+                    className="mt-2 h-auto w-auto max-h-48 max-w-full rounded-md border object-contain"
+                  />
+                )}
               </div>
             </div>
             <Button type="submit" variant="secondary">Post Achievement</Button>

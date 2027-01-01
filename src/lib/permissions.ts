@@ -118,6 +118,22 @@ export function canPublishFeedPost(user: SessionUser | null): PermissionResult {
   return { allowed: false, status: 403, reason: "Only clubs and adult players can post" };
 }
 
+/** Only adult non-suspended accounts may leave public comments on feed posts. */
+export function canCommentOnFeedPost(user: SessionUser | null): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (isMinor(user.dateOfBirth)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Under-18 players cannot post public comments on the feed",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
 export function canAccessAdminQueue(user: SessionUser | null): PermissionResult {
   const auth = requireAuthenticated(user);
   if (!auth.allowed || !user) return auth;
