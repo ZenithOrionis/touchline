@@ -16,16 +16,18 @@ export async function GET() {
     return NextResponse.json({ error: auth.reason }, { status: auth.status });
   }
 
-  const follows = await prisma.follow.findMany({
-    where: { followerUserId: user.id },
-    select: { clubId: true, playerProfileId: true },
-  });
+  const [follows, posts] = await Promise.all([
+    prisma.follow.findMany({
+      where: { followerUserId: user.id },
+      select: { clubId: true, playerProfileId: true },
+    }),
+    fetchFeedPostsForUser(user),
+  ]);
   const followedClubIds = follows.map((f) => f.clubId).filter((x): x is string => Boolean(x));
   const followedPlayerIds = follows
     .map((f) => f.playerProfileId)
     .filter((x): x is string => Boolean(x));
 
-  const posts = await fetchFeedPostsForUser(user, followedClubIds, followedPlayerIds);
   return NextResponse.json(
     { posts, followedClubIds, followedPlayerIds },
     { headers: { "Cache-Control": "no-store" } }

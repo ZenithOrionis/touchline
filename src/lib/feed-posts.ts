@@ -1,3 +1,4 @@
+import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import { isMinor } from "./age";
 import { canDeleteFeedPost, canEditFeedPost } from "./permissions";
@@ -315,6 +316,7 @@ export function serializeFeedPost(
   };
 }
 
+/** Resolves viewer author identity directly from SessionUser in 0 DB round-trips. */
 export async function getViewerAuthorIdentity(
   viewer: SessionUser | null
 ): Promise<ViewerAuthorIdentity> {
@@ -327,61 +329,289 @@ export async function getViewerAuthorIdentity(
     };
   }
 
-  const user = await prisma.user.findUnique({
-    where: { id: viewer.id },
-    select: {
-      role: true,
-      playerProfile: {
-        select: { id: true, displayName: true, primaryPosition: true, avatarUrl: true },
+  return resolvePublicAuthorIdentity({
+    role: viewer.role,
+    playerProfile: viewer.playerProfileId
+      ? {
+          id: viewer.playerProfileId,
+          displayName: viewer.playerDisplayName ?? "Player",
+          primaryPosition: viewer.playerPrimaryPosition ?? "Player",
+          avatarUrl: viewer.playerAvatarUrl ?? null,
+        }
+      : null,
+    clubMemberships: viewer.clubs.map((c) => ({
+      club: {
+        name: c.clubName,
+        slug: c.clubSlug,
+        crestUrl: c.clubCrestUrl ?? null,
       },
-      clubMemberships: {
-        take: 1,
-        include: { club: { select: { name: true, slug: true, crestUrl: true } } },
-      },
-    },
+    })),
   });
+}
 
-  if (!user) {
-    return {
-      authorName: "Touchline User",
-      authorBadge: "Member",
-      authorHref: null,
-      authorAvatarUrl: null,
-    };
+interface RawCommentJson {
+  id: string;
+  body: string;
+  createdAt: string;
+  userId: string;
+  userRole: string;
+  userDob: string;
+  userSuspended: boolean;
+  playerProfileId: string | null;
+  playerDisplayName: string | null;
+  playerPrimaryPosition: string | null;
+  playerAvatarUrl: string | null;
+  clubName: string | null;
+  clubSlug: string | null;
+  clubCrestUrl: string | null;
+}
+
+interface RawFeedPostRow {
+  id: string;
+  authorUserId: string;
+  body: string;
+  imageUrl: string | null;
+  videoUrl: string | null;
+  createdAt: Date | string;
+  clubId: string | null;
+  playerProfileId: string | null;
+  authorSuspended: boolean;
+  clubName: string | null;
+  clubSlug: string | null;
+  clubCrestUrl: string | null;
+  playerDisplayName: string | null;
+  playerPrimaryPosition: string | null;
+  playerAvatarUrl: string | null;
+  playerDob: Date | string | null;
+  likeCount: number | bigint;
+  likedByMe: boolean;
+  commentsJson: RawCommentJson[] | string;
+}
+
+function toDate(val: Date | string): Date {
+  return val instanceof Date ? val : new Date(val);
+}
+
+/** Fetches feed/profile posts + comments + likes in 1 flat SQL round-trip. */
+async function fetchPostsBySql(
+  viewer: SessionUser | null,
+  whereSql: Prisma.Sql,
+  limit: number
+): Promise<FeedPostItem[]> {
+  const viewerId = viewer?.id ?? "__none__";
+
+  const rows = await prisma.$queryRaw<RawFeedPostRow[]>`
+    SELECT
+      p."id",
+      p."authorUserId",
+      p."body",
+      p."imageUrl",
+      p."videoUrl",
+      p."createdAt",
+      p."clubId",
+      p."playerProfileId",
+      au."suspended" AS "authorSuspended",
+      c."name" AS "clubName",
+      c."slug" AS "clubSlug",
+      c."crestUrl" AS "clubCrestUrl",
+      pp."displayName" AS "playerDisplayName",
+      pp."primaryPosition" AS "playerPrimaryPosition",
+      pp."avatarUrl" AS "playerAvatarUrl",
+      ppu."dateOfBirth" AS "playerDob",
+      (SELECT COUNT(*) FROM "PostLike" pl WHERE pl."postId" = p."id") AS "likeCount",
+      EXISTS (
+        SELECT 1 FROM "PostLike" pl2
+        WHERE pl2."postId" = p."id" AND pl2."userId" = ${viewerId}
+      ) AS "likedByMe",
+      COALESCE(cmts."commentsJson", '[]'::json) AS "commentsJson"
+    FROM "Post" p
+    JOIN "User" au ON au."id" = p."authorUserId"
+    LEFT JOIN "Club" c ON c."id" = p."clubId"
+    LEFT JOIN "PlayerProfile" pp ON pp."id" = p."playerProfileId"
+    LEFT JOIN "User" ppu ON ppu."id" = pp."userId"
+    LEFT JOIN LATERAL (
+      SELECT json_agg(
+        json_build_object(
+          'id', sub."id",
+          'body', sub."body",
+          'createdAt', sub."createdAt",
+          'userId', sub."userId",
+          'userRole', sub."userRole",
+          'userDob', sub."userDob",
+          'userSuspended', sub."userSuspended",
+          'playerProfileId', sub."playerProfileId",
+          'playerDisplayName', sub."playerDisplayName",
+          'playerPrimaryPosition', sub."playerPrimaryPosition",
+          'playerAvatarUrl', sub."playerAvatarUrl",
+          'clubName', sub."clubName",
+          'clubSlug', sub."clubSlug",
+          'clubCrestUrl', sub."clubCrestUrl"
+        )
+        ORDER BY sub."createdAt" ASC
+      ) AS "commentsJson"
+      FROM (
+        SELECT
+          pc."id",
+          pc."body",
+          pc."createdAt",
+          cu."id" AS "userId",
+          cu."role" AS "userRole",
+          cu."dateOfBirth" AS "userDob",
+          cu."suspended" AS "userSuspended",
+          cpp."id" AS "playerProfileId",
+          cpp."displayName" AS "playerDisplayName",
+          cpp."primaryPosition" AS "playerPrimaryPosition",
+          cpp."avatarUrl" AS "playerAvatarUrl",
+          cc."name" AS "clubName",
+          cc."slug" AS "clubSlug",
+          cc."crestUrl" AS "clubCrestUrl"
+        FROM "PostComment" pc
+        JOIN "User" cu ON cu."id" = pc."userId"
+        LEFT JOIN "PlayerProfile" cpp ON cpp."userId" = cu."id"
+        LEFT JOIN LATERAL (
+          SELECT cl."name", cl."slug", cl."crestUrl"
+          FROM "ClubMembership" cm
+          JOIN "Club" cl ON cl."id" = cm."clubId"
+          WHERE cm."userId" = cu."id"
+          ORDER BY cm."createdAt" ASC
+          LIMIT 1
+        ) cc ON true
+        WHERE pc."postId" = p."id"
+        ORDER BY pc."createdAt" ASC
+        LIMIT 25
+      ) sub
+    ) cmts ON true
+    WHERE au."suspended" = false AND ${whereSql}
+    ORDER BY p."createdAt" DESC
+    LIMIT ${limit}
+  `;
+
+  const items: FeedPostItem[] = [];
+  for (const row of rows) {
+    const visible = isPostVisibleInFeed({
+      clubId: row.clubId,
+      author: { suspended: row.authorSuspended },
+      playerProfile: row.playerDob
+        ? { user: { dateOfBirth: toDate(row.playerDob) } }
+        : null,
+    });
+    if (!visible) continue;
+
+    const rawComments =
+      typeof row.commentsJson === "string"
+        ? (JSON.parse(row.commentsJson) as RawCommentJson[])
+        : row.commentsJson;
+
+    const comments = (rawComments ?? [])
+      .map((c) =>
+        serializeComment(
+          {
+            id: c.id,
+            body: c.body,
+            createdAt: toDate(c.createdAt),
+            user: {
+              id: c.userId,
+              role: c.userRole,
+              dateOfBirth: toDate(c.userDob),
+              suspended: c.userSuspended,
+              playerProfile: c.playerProfileId
+                ? {
+                    id: c.playerProfileId,
+                    displayName: c.playerDisplayName ?? "Player",
+                    primaryPosition: c.playerPrimaryPosition ?? "",
+                    avatarUrl: c.playerAvatarUrl,
+                  }
+                : null,
+              clubMemberships: c.clubName
+                ? [
+                    {
+                      club: {
+                        name: c.clubName,
+                        slug: c.clubSlug ?? "",
+                        crestUrl: c.clubCrestUrl,
+                      },
+                    },
+                  ]
+                : [],
+            },
+          },
+          viewer
+        )
+      )
+      .filter((c): c is FeedCommentItem => c !== null);
+
+    const isClub = Boolean(row.clubId && row.clubName);
+    items.push({
+      id: row.id,
+      body: row.body,
+      imageUrl: row.imageUrl,
+      videoUrl: row.videoUrl,
+      createdAt: toDate(row.createdAt).toISOString(),
+      isClub,
+      authorClubId: row.clubId,
+      authorPlayerProfileId: row.playerProfileId,
+      authorName: isClub
+        ? row.clubName ?? "Club"
+        : row.playerDisplayName ?? "Player",
+      authorBadge: isClub
+        ? "Followed Club"
+        : row.playerPrimaryPosition ?? "Player",
+      authorHref:
+        isClub && row.clubSlug
+          ? `/clubs/${row.clubSlug}`
+          : row.playerProfileId
+            ? `/players/${row.playerProfileId}`
+            : null,
+      authorAvatarUrl: row.clubCrestUrl ?? row.playerAvatarUrl ?? null,
+      likeCount: Number(row.likeCount ?? 0),
+      likedByMe: Boolean(viewer && row.likedByMe),
+      commentCount: comments.length,
+      comments,
+      canEdit: canEditFeedPost(viewer, {
+        authorUserId: row.authorUserId,
+        clubId: row.clubId,
+      }).allowed,
+      canDelete: canDeleteFeedPost(viewer, {
+        authorUserId: row.authorUserId,
+        clubId: row.clubId,
+      }).allowed,
+    });
   }
 
-  return resolvePublicAuthorIdentity(user);
+  return items;
 }
 
 export async function fetchFeedPostsForUser(
   viewer: SessionUser,
-  followedClubIds: string[],
-  followedPlayerIds: string[] = []
+  followedClubIds?: string[],
+  followedPlayerIds?: string[]
 ): Promise<FeedPostItem[]> {
-  const visiblePlayerCondition = { playerProfileId: { not: null } };
-  const posts = await prisma.post.findMany({
-    where: {
-      author: { suspended: false },
-      OR: [
-        ...(followedClubIds.length > 0 ? [{ clubId: { in: followedClubIds } }] : []),
-        ...(followedPlayerIds.length > 0
-          ? [{ playerProfileId: { in: followedPlayerIds } }]
-          : []),
-        visiblePlayerCondition,
-      ],
-    },
-    include: buildPostInclude(viewer.id),
-    orderBy: { createdAt: "desc" },
-    take: 50,
-  });
+  const adultCutoff = new Date();
+  adultCutoff.setUTCFullYear(adultCutoff.getUTCFullYear() - 18);
 
-  const items: FeedPostItem[] = [];
-  for (const post of posts) {
-    if (!isPostVisibleInFeed(post)) continue;
-    items.push(serializeFeedPost(post, viewer));
+  if (followedClubIds || followedPlayerIds) {
+    const clubList = followedClubIds ?? [];
+    const playerList = followedPlayerIds ?? [];
+    const whereSql =
+      clubList.length > 0 && playerList.length > 0
+        ? Prisma.sql`(p."clubId" IN (${Prisma.join(clubList)}) OR p."playerProfileId" IN (${Prisma.join(playerList)}) OR (p."playerProfileId" IS NOT NULL AND ppu."dateOfBirth" <= ${adultCutoff}))`
+        : clubList.length > 0
+          ? Prisma.sql`(p."clubId" IN (${Prisma.join(clubList)}) OR (p."playerProfileId" IS NOT NULL AND ppu."dateOfBirth" <= ${adultCutoff}))`
+          : Prisma.sql`(p."playerProfileId" IS NOT NULL AND ppu."dateOfBirth" <= ${adultCutoff})`;
+
+    return fetchPostsBySql(viewer, whereSql, 50);
   }
 
-  return items;
+  // Single-step SQL directly checks viewer's followed clubs without waiting on a prior follow query
+  const whereSql = Prisma.sql`(
+    p."clubId" IN (
+      SELECT f."clubId" FROM "Follow" f
+      WHERE f."followerUserId" = ${viewer.id} AND f."clubId" IS NOT NULL
+    )
+    OR (p."playerProfileId" IS NOT NULL AND ppu."dateOfBirth" <= ${adultCutoff})
+  )`;
+
+  return fetchPostsBySql(viewer, whereSql, 50);
 }
 
 /** Loads posts authored by a specific player profile (call after verifying profile access). */
@@ -389,17 +619,11 @@ export async function fetchPlayerProfilePosts(
   playerProfileId: string,
   viewer: SessionUser | null
 ): Promise<FeedPostItem[]> {
-  const posts = await prisma.post.findMany({
-    where: {
-      playerProfileId,
-      author: { suspended: false },
-    },
-    include: buildPostInclude(viewer?.id ?? null),
-    orderBy: { createdAt: "desc" },
-    take: 30,
-  });
-
-  return posts.map((post) => serializeFeedPost(post, viewer));
+  return fetchPostsBySql(
+    viewer,
+    Prisma.sql`p."playerProfileId" = ${playerProfileId}`,
+    30
+  );
 }
 
 /** Loads posts authored by a specific club for the club page. */
@@ -407,66 +631,66 @@ export async function fetchClubProfilePosts(
   clubId: string,
   viewer: SessionUser | null
 ): Promise<FeedPostItem[]> {
-  const posts = await prisma.post.findMany({
-    where: {
-      clubId,
-      author: { suspended: false },
-    },
-    include: buildPostInclude(viewer?.id ?? null),
-    orderBy: { createdAt: "desc" },
-    take: 25,
-  });
-
-  return posts.map((post) => serializeFeedPost(post, viewer));
+  return fetchPostsBySql(viewer, Prisma.sql`p."clubId" = ${clubId}`, 25);
 }
 
-/** Loads discoverable public adult players (never minors or the viewer themselves) for feed following. */
+interface RawDiscoverPlayerRow {
+  id: string;
+  userId: string;
+  displayName: string;
+  primaryPosition: string;
+  region: string;
+  avatarUrl: string | null;
+  followerCount: number | bigint;
+  isFollowing: boolean;
+  followsViewer: boolean;
+}
+
+/** Loads discoverable public adult players in 1 flat SQL query (no N+1 or sequential wait). */
 export async function fetchDiscoverAdultPlayers(
   viewer: SessionUser,
-  followedPlayerIds: string[]
+  followedPlayerIds?: string[]
 ): Promise<DiscoverPlayerOption[]> {
   const adultCutoff = new Date();
   adultCutoff.setUTCFullYear(adultCutoff.getUTCFullYear() - 18);
+  const viewerProfileId = viewer.playerProfileId ?? "__none__";
 
-  const [profiles, incomingPlayerFollows] = await Promise.all([
-    prisma.playerProfile.findMany({
-      where: {
-        userId: { not: viewer.id },
-        user: {
-          suspended: false,
-          dateOfBirth: { lte: adultCutoff },
-        },
-      },
-      include: {
-        user: { select: { dateOfBirth: true } },
-        _count: { select: { followers: true } },
-      },
-      orderBy: { updatedAt: "desc" },
-      take: 20,
-    }),
-    viewer.playerProfileId
-      ? prisma.follow.findMany({
-          where: { playerProfileId: viewer.playerProfileId },
-          select: { followerUserId: true },
-        })
-      : Promise.resolve([]),
-  ]);
+  const rows = await prisma.$queryRaw<RawDiscoverPlayerRow[]>`
+    SELECT
+      pp."id",
+      pp."userId",
+      pp."displayName",
+      pp."primaryPosition",
+      pp."region",
+      pp."avatarUrl",
+      (SELECT COUNT(*) FROM "Follow" f_cnt WHERE f_cnt."playerProfileId" = pp."id") AS "followerCount",
+      EXISTS (
+        SELECT 1 FROM "Follow" f_out
+        WHERE f_out."followerUserId" = ${viewer.id} AND f_out."playerProfileId" = pp."id"
+      ) AS "isFollowing",
+      EXISTS (
+        SELECT 1 FROM "Follow" f_in
+        WHERE f_in."followerUserId" = pp."userId" AND f_in."playerProfileId" = ${viewerProfileId}
+      ) AS "followsViewer"
+    FROM "PlayerProfile" pp
+    JOIN "User" u ON u."id" = pp."userId"
+    WHERE pp."userId" <> ${viewer.id}
+      AND u."suspended" = false
+      AND u."dateOfBirth" <= ${adultCutoff}
+    ORDER BY pp."updatedAt" DESC
+    LIMIT 8
+  `;
 
-  const followedSet = new Set(followedPlayerIds);
-  const viewerFollowerSet = new Set(incomingPlayerFollows.map((f) => f.followerUserId));
-
-  return profiles
-    .filter((p) => !isMinor(p.user.dateOfBirth))
-    .slice(0, 8)
-    .map((p) => ({
-      id: p.id,
-      userId: p.userId,
-      displayName: p.displayName,
-      primaryPosition: p.primaryPosition,
-      region: p.region,
-      avatarUrl: p.avatarUrl,
-      followerCount: p._count.followers,
-      isFollowing: followedSet.has(p.id),
-      followsViewer: viewerFollowerSet.has(p.userId),
-    }));
+  const followedSet = followedPlayerIds ? new Set(followedPlayerIds) : null;
+  return rows.map((p) => ({
+    id: p.id,
+    userId: p.userId,
+    displayName: p.displayName,
+    primaryPosition: p.primaryPosition,
+    region: p.region,
+    avatarUrl: p.avatarUrl,
+    followerCount: Number(p.followerCount ?? 0),
+    isFollowing: followedSet ? followedSet.has(p.id) : Boolean(p.isFollowing),
+    followsViewer: Boolean(p.followsViewer),
+  }));
 }

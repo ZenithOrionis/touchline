@@ -3,7 +3,7 @@ import { PrismaClient } from "@prisma/client";
 function buildPoolAwareUrl(): string | undefined {
   const raw = process.env.DATABASE_URL;
   if (!raw) return undefined;
-  let updated = raw.replace(/connection_limit=1\b/, "connection_limit=5");
+  let updated = raw.replace(/connection_limit=1\b/, "connection_limit=10");
   if (updated.includes("?") && !updated.includes("pool_timeout=")) {
     updated += "&pool_timeout=20";
   }

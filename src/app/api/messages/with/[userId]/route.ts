@@ -11,7 +11,6 @@ import {
   orderUserPair,
   serializeDirectMessage,
 } from "@/lib/direct-messages";
-import { resolvePublicAuthorIdentity } from "@/lib/feed-posts";
 
 export async function GET(
   _request: Request,
@@ -72,8 +71,8 @@ export async function POST(
 
     const { userId: peerUserId } = params;
 
-    // Fetch peer, follow graph, unread notification state, and sender display info in one round-trip
-    const [peer, follows, senderInfo, existingUnreadNotif] = await Promise.all([
+    // Fetch peer, follow graph, and unread notification state in one round-trip
+    const [peer, follows, existingUnreadNotif] = await Promise.all([
       prisma.user.findUnique({
         where: { id: peerUserId },
         select: {
@@ -86,24 +85,6 @@ export async function POST(
       prisma.follow.findMany({
         where: { followerUserId: { in: [user.id, peerUserId] } },
         select: { followerUserId: true, playerProfileId: true, clubId: true },
-      }),
-      prisma.user.findUnique({
-        where: { id: user.id },
-        select: {
-          role: true,
-          playerProfile: {
-            select: {
-              id: true,
-              displayName: true,
-              primaryPosition: true,
-              avatarUrl: true,
-            },
-          },
-          clubMemberships: {
-            take: 1,
-            include: { club: { select: { name: true, slug: true, crestUrl: true } } },
-          },
-        },
       }),
       prisma.notification.findFirst({
         where: {
@@ -160,9 +141,10 @@ export async function POST(
       }
     }
 
-    const senderName = senderInfo
-      ? resolvePublicAuthorIdentity(senderInfo).authorName
-      : "A friend";
+    const senderName =
+      user.role === "CLUB_ADMIN" && user.clubs[0]?.clubName
+        ? user.clubs[0].clubName
+        : user.playerDisplayName ?? "A friend";
 
     const [created] = await Promise.all([
       prisma.directMessage.create({

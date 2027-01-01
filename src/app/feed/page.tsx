@@ -15,28 +15,29 @@ export default async function FeedPage() {
   const user = await getCurrentUser();
   if (!user) redirect("/login");
 
-  const follows = await prisma.follow.findMany({
-    where: { followerUserId: user.id },
-    select: { clubId: true, playerProfileId: true },
-  });
+  const [follows, visiblePosts, discoverPlayers, viewerIdentity, rawClubs] =
+    await Promise.all([
+      prisma.follow.findMany({
+        where: { followerUserId: user.id },
+        select: { clubId: true, playerProfileId: true },
+      }),
+      fetchFeedPostsForUser(user),
+      fetchDiscoverAdultPlayers(user),
+      getViewerAuthorIdentity(user),
+      prisma.club.findMany({
+        where: { verificationStatus: "VERIFIED" },
+        include: { _count: { select: { followers: true } } },
+        orderBy: { name: "asc" },
+        take: 6,
+      }),
+    ]);
+
   const followedClubIds = follows
     .map((f) => f.clubId)
     .filter((id): id is string => Boolean(id));
   const followedPlayerIds = follows
     .map((f) => f.playerProfileId)
     .filter((id): id is string => Boolean(id));
-
-  const [visiblePosts, discoverPlayers, viewerIdentity, rawClubs] = await Promise.all([
-    fetchFeedPostsForUser(user, followedClubIds, followedPlayerIds),
-    fetchDiscoverAdultPlayers(user, followedPlayerIds),
-    getViewerAuthorIdentity(user),
-    prisma.club.findMany({
-      where: { verificationStatus: "VERIFIED" },
-      include: { _count: { select: { followers: true } } },
-      orderBy: { name: "asc" },
-      take: 6,
-    }),
-  ]);
 
   const followedClubSet = new Set(followedClubIds);
   const suggestedClubs = rawClubs.map((c) => ({

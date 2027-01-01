@@ -4,6 +4,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewPlayerProfile } from "@/lib/safeguarding";
+import { isMinor } from "@/lib/age";
 
 const UPLOAD_DIR = path.join(process.cwd(), "storage", "uploads");
 
@@ -14,57 +15,142 @@ function mimeFromExt(filename: string): string {
   return "image/jpeg";
 }
 
+interface RawUploadAccessRow {
+  profileId: string | null;
+  profileUserId: string | null;
+  displayName: string | null;
+  avatarUrl: string | null;
+  region: string | null;
+  footballCategory: string | null;
+  primaryPosition: string | null;
+  secondaryPosition: string | null;
+  preferredFoot: string | null;
+  availability: string | null;
+  bio: string | null;
+  consentStatus: string | null;
+  profileDob: Date | string | null;
+  profileSuspended: boolean | null;
+  guardianUserIds: string[] | string | null;
+  dmSenderId: string | null;
+  dmRecipientId: string | null;
+}
+
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ filename: string }> }
 ) {
   try {
-    const { filename } = await context.params;
+    const [{ filename }, viewer] = await Promise.all([
+      context.params,
+      getCurrentUser(),
+    ]);
     if (!/^[a-zA-Z0-9._-]+$/.test(filename)) {
       return NextResponse.json({ error: "Invalid filename" }, { status: 400 });
     }
 
     const urlPath = `/api/uploads/${filename}`;
-    const viewer = await getCurrentUser();
+    const accessRows = await prisma.$queryRaw<RawUploadAccessRow[]>`
+      SELECT
+        pp."id" AS "profileId",
+        pp."userId" AS "profileUserId",
+        pp."displayName",
+        pp."avatarUrl",
+        pp."region",
+        pp."footballCategory",
+        pp."primaryPosition",
+        pp."secondaryPosition",
+        pp."preferredFoot",
+        pp."availability",
+        pp."bio",
+        pp."consentStatus",
+        pu."dateOfBirth" AS "profileDob",
+        pu."suspended" AS "profileSuspended",
+        (
+          SELECT COALESCE(json_agg(gl."guardianUserId"), '[]'::json)
+          FROM "GuardianLink" gl
+          WHERE gl."playerUserId" = pp."userId"
+        ) AS "guardianUserIds",
+        dm."senderId" AS "dmSenderId",
+        dm."recipientId" AS "dmRecipientId"
+      FROM (SELECT ${urlPath}::text AS url) target
+      LEFT JOIN "PlayerProfile" pp ON (
+        pp."avatarUrl" = target.url
+        OR EXISTS (
+          SELECT 1 FROM "Achievement" a
+          WHERE a."playerProfileId" = pp."id" AND a."imageUrl" = target.url
+        )
+      )
+      LEFT JOIN "User" pu ON pu."id" = pp."userId"
+      LEFT JOIN "DirectMessage" dm ON dm."imageUrl" = target.url AND dm."deletedAt" IS NULL
+      LIMIT 1
+    `;
 
-    // Safeguarding check: if image belongs to a player profile or achievement, verify viewer access
-    const profile = await prisma.playerProfile.findFirst({
-      where: {
-        OR: [
-          { avatarUrl: urlPath },
-          { achievements: { some: { imageUrl: urlPath } } },
-        ],
-      },
-      include: {
-        user: {
-          include: {
-            playerLinks: { select: { guardianUserId: true } },
-          },
-        },
-      },
-    });
+    const access = accessRows[0];
+    let isRestricted = false;
 
-    if (profile) {
+    if (access?.profileId && access.profileDob) {
+      const dob =
+        access.profileDob instanceof Date
+          ? access.profileDob
+          : new Date(access.profileDob);
+      if (isMinor(dob)) isRestricted = true;
+
+      const guardianUserIds =
+        typeof access.guardianUserIds === "string"
+          ? (JSON.parse(access.guardianUserIds) as string[])
+          : access.guardianUserIds ?? [];
+
       const check = canViewPlayerProfile(viewer, {
-        ...profile,
+        id: access.profileId,
+        userId: access.profileUserId ?? "",
+        displayName: access.displayName ?? "",
+        avatarUrl: access.avatarUrl,
+        region: access.region ?? "",
+        nationality: null,
+        footballCategory: access.footballCategory ?? "MENS",
+        primaryPosition: access.primaryPosition ?? "CM",
+        secondaryPosition: access.secondaryPosition,
+        preferredFoot: access.preferredFoot ?? "RIGHT",
+        heightCm: null,
+        weightKg: null,
+        availability: access.availability ?? "OPEN_TO_TRIALS",
+        bio: access.bio,
+        consentStatus: access.consentStatus ?? "PENDING",
+        inviteCode: null,
         user: {
-          dateOfBirth: profile.user.dateOfBirth,
-          suspended: profile.user.suspended,
+          dateOfBirth: dob,
+          suspended: Boolean(access.profileSuspended),
         },
-        linkedGuardianUserIds: profile.user.playerLinks.map((g) => g.guardianUserId),
+        linkedGuardianUserIds: guardianUserIds,
       });
       if (!check.allowed) {
         return NextResponse.json({ error: "Access denied" }, { status: 403 });
       }
     }
 
-    // Privacy check: if image belongs to a direct message, restrict to conversation participants
-    const dm = await prisma.directMessage.findFirst({
-      where: { imageUrl: urlPath, deletedAt: null },
-      select: { senderId: true, recipientId: true },
-    });
-    if (dm && (!viewer || (viewer.id !== dm.senderId && viewer.id !== dm.recipientId))) {
-      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    if (access?.dmSenderId) {
+      isRestricted = true;
+      if (
+        !viewer ||
+        (viewer.id !== access.dmSenderId && viewer.id !== access.dmRecipientId)
+      ) {
+        return NextResponse.json({ error: "Access denied" }, { status: 403 });
+      }
+    }
+
+    const etag = `"${filename}"`;
+    const cacheControl = isRestricted
+      ? "private, max-age=3600, must-revalidate"
+      : "public, max-age=31536000, immutable";
+
+    if (request.headers.get("if-none-match") === etag) {
+      return new NextResponse(null, {
+        status: 304,
+        headers: {
+          ETag: etag,
+          "Cache-Control": cacheControl,
+        },
+      });
     }
 
     const stored = await prisma.uploadedFile.findUnique({
@@ -77,7 +163,8 @@ export async function GET(
         status: 200,
         headers: {
           "Content-Type": stored.mimeType || mimeFromExt(filename),
-          "Cache-Control": "private, max-age=300",
+          "Cache-Control": cacheControl,
+          ETag: etag,
         },
       });
     }
@@ -88,7 +175,8 @@ export async function GET(
       status: 200,
       headers: {
         "Content-Type": mimeFromExt(filename),
-        "Cache-Control": "private, max-age=300",
+        "Cache-Control": cacheControl,
+        ETag: etag,
       },
     });
   } catch {

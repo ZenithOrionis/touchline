@@ -153,6 +153,7 @@ export interface SessionClubInfo {
   clubId: string;
   clubSlug: string;
   clubName: string;
+  clubCrestUrl?: string | null;
   verificationStatus: string;
   membershipRole: string;
 }
@@ -164,6 +165,9 @@ export interface SessionUser {
   dateOfBirth: Date;
   suspended: boolean;
   playerProfileId: string | null;
+  playerDisplayName?: string | null;
+  playerPrimaryPosition?: string | null;
+  playerAvatarUrl?: string | null;
   consentStatus: string | null;
   clubs: SessionClubInfo[];
   linkedMinorUserIds: string[];
@@ -177,6 +181,9 @@ interface RawCurrentUserRow {
   suspended: boolean;
   sessionVersion: number;
   playerProfileId: string | null;
+  playerDisplayName: string | null;
+  playerPrimaryPosition: string | null;
+  playerAvatarUrl: string | null;
   consentStatus: string | null;
   clubs: SessionClubInfo[] | string;
   linkedMinorUserIds: string[] | string;
@@ -199,6 +206,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
       u."suspended",
       u."sessionVersion",
       pp."id" AS "playerProfileId",
+      pp."displayName" AS "playerDisplayName",
+      pp."primaryPosition" AS "playerPrimaryPosition",
+      pp."avatarUrl" AS "playerAvatarUrl",
       pp."consentStatus" AS "consentStatus",
       COALESCE(
         (
@@ -207,6 +217,7 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
               'clubId', c."id",
               'clubSlug', c."slug",
               'clubName', c."name",
+              'clubCrestUrl', c."crestUrl",
               'verificationStatus', c."verificationStatus",
               'membershipRole', cm."role"
             )
@@ -255,6 +266,9 @@ export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
         : new Date(user.dateOfBirth),
     suspended: user.suspended,
     playerProfileId: user.playerProfileId ?? null,
+    playerDisplayName: user.playerDisplayName ?? null,
+    playerPrimaryPosition: user.playerPrimaryPosition ?? null,
+    playerAvatarUrl: user.playerAvatarUrl ?? null,
     consentStatus: user.consentStatus ?? null,
     clubs: clubs ?? [],
     linkedMinorUserIds: linkedMinorUserIds ?? [],

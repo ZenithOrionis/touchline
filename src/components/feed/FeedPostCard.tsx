@@ -589,6 +589,8 @@ export function FeedPostCard({
                 <img
                   src={post.imageUrl}
                   alt="Post attachment"
+                  loading="lazy"
+                  decoding="async"
                   className="block h-auto w-auto max-h-[34rem] max-w-full rounded-lg border"
                 />
               </div>
