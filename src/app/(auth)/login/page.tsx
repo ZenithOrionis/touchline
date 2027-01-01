@@ -7,7 +7,6 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { DemoLoginPanel } from "@/components/auth/DemoLoginPanel";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 export default function LoginPage() {
@@ -53,12 +52,12 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-10 sm:px-6 space-y-8">
+    <div className="mx-auto max-w-xl px-4 py-12 sm:px-6">
       <Card>
         <CardHeader>
           <CardTitle className="text-3xl uppercase text-pitch-900">Sign in to Touchline</CardTitle>
           <CardDescription>
-            Enter your email and password, or pick a seeded prototype role below.
+            Sign in with Google or your Touchline email and password.
           </CardDescription>
         </CardHeader>
         <CardContent className="space-y-5">
@@ -88,7 +87,7 @@ export default function LoginPage() {
                   required
                   value={email}
                   onChange={(e) => setEmail(e.target.value)}
-                  placeholder="mason.reid@touchline.demo"
+                  placeholder="you@example.com"
                 />
               </div>
               <div className="space-y-1.5">
@@ -118,8 +117,6 @@ export default function LoginPage() {
           </form>
         </CardContent>
       </Card>
-
-      <DemoLoginPanel />
     </div>
   );
 }

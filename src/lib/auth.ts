@@ -10,7 +10,12 @@ const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
 const OAUTH_PENDING_MAX_AGE_SECONDS = 60 * 15; // 15 minutes
 
 function getSecret(): string {
-  return process.env.SESSION_SECRET || "touchline-dev-session-secret-change-in-production";
+  const secret = process.env.SESSION_SECRET;
+  if (secret) return secret;
+  if (process.env.NODE_ENV === "production") {
+    throw new Error("SESSION_SECRET environment variable must be configured in production");
+  }
+  return "touchline-local-dev-secret";
 }
 
 export function hashPassword(password: string): string {

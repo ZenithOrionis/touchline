@@ -17,7 +17,7 @@ import type { SessionUser } from "@/lib/auth";
 function makeClubAdmin(verificationStatus: string, clubId = "club-a"): SessionUser {
   return {
     id: "admin-1",
-    email: "club@touchline.demo",
+    email: "club@example.com",
     role: "CLUB_ADMIN",
     dateOfBirth: new Date("1990-01-01T00:00:00Z"),
     suspended: false,
@@ -69,7 +69,7 @@ describe("Server permission enforcement", () => {
   it("allows adult players to post to feed, blocks minors", () => {
     const adultPlayer: SessionUser = {
       id: "p1",
-      email: "adult@touchline.demo",
+      email: "adult@example.com",
       role: "PLAYER",
       dateOfBirth: new Date("2002-01-01T00:00:00Z"),
       suspended: false,
@@ -92,7 +92,7 @@ describe("Server permission enforcement", () => {
   it("allows adults, guardians, and club admins to comment, blocks minors and suspended users", () => {
     const adultPlayer: SessionUser = {
       id: "p1",
-      email: "adult@touchline.demo",
+      email: "adult@example.com",
       role: "PLAYER",
       dateOfBirth: new Date("2002-01-01T00:00:00Z"),
       suspended: false,
@@ -162,7 +162,7 @@ describe("Server permission enforcement", () => {
     const owner = makeClubAdmin("VERIFIED", "club-a");
     const otherUser: SessionUser = {
       id: "other-user",
-      email: "other@touchline.demo",
+      email: "other@example.com",
       role: "PLAYER",
       dateOfBirth: new Date("2000-01-01T00:00:00Z"),
       suspended: false,
@@ -186,7 +186,7 @@ describe("Server permission enforcement", () => {
     const owner = makeClubAdmin("VERIFIED", "club-a");
     const otherUser: SessionUser = {
       id: "other-user",
-      email: "other@touchline.demo",
+      email: "other@example.com",
       role: "PLAYER",
       dateOfBirth: new Date("2000-01-01T00:00:00Z"),
       suspended: false,

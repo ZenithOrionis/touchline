@@ -67,7 +67,7 @@ export default async function HomePage() {
                 size="lg"
                 className="text-volt hover:bg-pitch-800 hover:text-volt"
               >
-                <Link href="/login">Demo Login Switcher</Link>
+                <Link href="/login">Sign In</Link>
               </Button>
             </div>
           </div>

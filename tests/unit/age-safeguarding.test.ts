@@ -37,7 +37,7 @@ function makeTarget(overrides?: Partial<SafeguardingPlayerTarget>): Safeguarding
 function makeViewer(overrides?: Partial<SessionUser>): SessionUser {
   return {
     id: "user-viewer",
-    email: "viewer@touchline.demo",
+    email: "viewer@example.com",
     role: "PLAYER",
     dateOfBirth: new Date("2000-01-01T00:00:00Z"),
     suspended: false,

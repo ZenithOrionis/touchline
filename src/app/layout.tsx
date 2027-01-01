@@ -21,7 +21,7 @@ export default function RootLayout({
         <footer className="border-t bg-pitch-950 py-6 text-xs text-chalk/75">
           <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
             <p className="font-medium text-chalk">
-              Touchline Prototype — Association Football Trials & Player Network
+              Touchline — Association Football Trials & Player Network
             </p>
             <p>
               Safeguarding notice: Never pay anyone to attend a football trial listed on Touchline.

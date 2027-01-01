@@ -75,10 +75,6 @@ export const loginSchema = z.object({
   password: z.string().min(1, "Password is required"),
 });
 
-export const demoLoginSchema = z.object({
-  email: z.string().trim().email().toLowerCase(),
-});
-
 export const updatePlayerProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60),
   region: indianRegionSchema,

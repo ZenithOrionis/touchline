@@ -9,12 +9,10 @@ import {
   Menu,
   MessageSquare,
   ShieldCheck,
-  Users,
   X,
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
-import { DEMO_ACCOUNTS } from "@/lib/demo-accounts";
 import { cn } from "@/lib/utils";
 
 export interface NavUserSummary {
@@ -41,8 +39,6 @@ export function NavbarClient({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
-  const [demoOpen, setDemoOpen] = React.useState(false);
-  const [switching, setSwitching] = React.useState(false);
 
   const links: Array<{ href: string; label: string }> = [
     { href: "/trials", label: "Trials" },
@@ -77,28 +73,6 @@ export function NavbarClient({
     setMobileOpen(false);
     router.push("/");
     router.refresh();
-  }
-
-  async function handleDemoSwitch(email: string) {
-    setSwitching(true);
-    try {
-      const res = await fetch("/api/auth/demo", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ email }),
-      });
-      if (res.ok) {
-        setDemoOpen(false);
-        setMobileOpen(false);
-        if (email === "VISITOR") {
-          router.push("/");
-        } else {
-          router.refresh();
-        }
-      }
-    } finally {
-      setSwitching(false);
-    }
   }
 
   return (
@@ -136,15 +110,6 @@ export function NavbarClient({
         </div>
 
         <div className="flex items-center gap-2">
-          <button
-            type="button"
-            onClick={() => setDemoOpen((prev) => !prev)}
-            className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-volt/40 bg-pitch-800 px-2.5 py-1.5 text-xs font-semibold text-volt hover:bg-pitch-700 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt"
-          >
-            <Users className="h-3.5 w-3.5" />
-            Demo Switch
-          </button>
-
           {user ? (
             <>
               {user.canUseMessages && (
@@ -228,64 +193,6 @@ export function NavbarClient({
         </div>
       )}
 
-      {/* Demo Switcher Drawer */}
-      {demoOpen && (
-        <div className="border-t border-pitch-700 bg-pitch-950 px-4 py-4">
-          <div className="mx-auto max-w-7xl">
-            <div className="mb-3 flex items-center justify-between gap-2">
-              <div>
-                <p className="font-display text-sm font-bold uppercase tracking-wider text-volt">
-                  Demo Account Switcher (Seeded Prototype Accounts)
-                </p>
-                <p className="text-xs text-chalk/70">
-                  Signed in as: {user ? `${user.email} (${user.role})` : "Visitor (not signed in)"}
-                </p>
-              </div>
-              <div className="flex items-center gap-2">
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="outline"
-                  disabled={switching}
-                  onClick={() => handleDemoSwitch("VISITOR")}
-                >
-                  Browse as Visitor
-                </Button>
-                <Button
-                  type="button"
-                  size="sm"
-                  variant="ghost"
-                  className="text-chalk hover:bg-pitch-800"
-                  onClick={() => setDemoOpen(false)}
-                >
-                  Close
-                </Button>
-              </div>
-            </div>
-            <div className="grid grid-cols-1 gap-2 sm:grid-cols-2 lg:grid-cols-5">
-              {DEMO_ACCOUNTS.map((acct) => (
-                <button
-                  key={acct.email}
-                  type="button"
-                  disabled={switching}
-                  onClick={() => handleDemoSwitch(acct.email)}
-                  className={cn(
-                    "rounded-md border p-2.5 text-left transition-colors focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt",
-                    user?.email === acct.email
-                      ? "border-volt bg-pitch-800"
-                      : "border-pitch-700 bg-pitch-900 hover:border-volt/50 hover:bg-pitch-800"
-                  )}
-                >
-                  <div className="text-xs font-bold text-chalk">{acct.label}</div>
-                  <div className="text-[11px] font-semibold text-volt">{acct.roleLabel}</div>
-                  <div className="mt-0.5 line-clamp-2 text-[11px] text-chalk/70">{acct.summary}</div>
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Mobile Navigation Drawer */}
       {mobileOpen && (
         <div className="border-t border-pitch-800 bg-pitch-900 px-4 py-3 md:hidden">
@@ -319,13 +226,6 @@ export function NavbarClient({
                 Messages {unreadMessages > 0 ? `(${unreadMessages})` : ""}
               </Link>
             )}
-            <button
-              type="button"
-              onClick={() => setDemoOpen((prev) => !prev)}
-              className="mt-1 rounded-md border border-volt/40 bg-pitch-800 px-3 py-2 text-left text-sm font-semibold text-volt"
-            >
-              Switch Demo Account
-            </button>
             {user ? (
               <button
                 type="button"

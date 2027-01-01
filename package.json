@@ -7,10 +7,8 @@
     "build": "prisma generate && next build",
     "start": "next start",
     "lint": "next lint",
-    "setup": "prisma generate && prisma db push && npx tsx prisma/seed.ts",
-    "db:seed": "npx tsx prisma/seed.ts",
-    "test": "vitest run",
-    "test:e2e": "playwright test"
+    "setup": "prisma generate && prisma db push",
+    "test": "vitest run"
   },
   "dependencies": {
     "@prisma/client": "^6.5.0",
