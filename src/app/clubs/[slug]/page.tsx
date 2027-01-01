@@ -9,6 +9,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { FollowClubButton } from "@/components/club/FollowClubButton";
+import { FollowConnectionsTrigger } from "@/components/shared/FollowConnectionsTrigger";
 import { PostsSectionClient } from "@/components/shared/PostsSectionClient";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { formatDateShort } from "@/lib/utils";
@@ -31,14 +32,16 @@ export default async function ClubPage({
         where: { status: "OPEN" },
         orderBy: { trialDate: "asc" },
       },
+      memberships: { select: { userId: true } },
       _count: { select: { followers: true } },
     },
   });
 
   if (!club) notFound();
 
+  const memberUserIds = club.memberships.map((m) => m.userId);
   const isClubAdmin = viewer?.clubs.some((c) => c.clubId === club.id) ?? false;
-  const [clubPosts, viewerIdentity, followRow] = await Promise.all([
+  const [clubPosts, viewerIdentity, followRow, clubFollowingCount] = await Promise.all([
     fetchClubProfilePosts(club.id, viewer),
     getViewerAuthorIdentity(viewer),
     viewer
@@ -51,6 +54,9 @@ export default async function ClubPage({
           },
         })
       : Promise.resolve(null),
+    memberUserIds.length > 0
+      ? prisma.follow.count({ where: { followerUserId: { in: memberUserIds } } })
+      : Promise.resolve(0),
   ]);
   const isFollowing = Boolean(followRow);
 
@@ -104,6 +110,13 @@ export default async function ClubPage({
                   </span>
                   <span>{club.league}</span>
                 </p>
+                <FollowConnectionsTrigger
+                  endpoint={`/api/clubs/${club.slug}/connections`}
+                  ownerName={club.name}
+                  followerCount={club._count.followers}
+                  followingCount={clubFollowingCount}
+                  isAuthenticated={Boolean(viewer)}
+                />
               </div>
             </div>
 

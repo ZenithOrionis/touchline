@@ -32,12 +32,17 @@ export function FollowClubButton({
       if (res.ok) {
         const data = await res.json();
         setFollowing(data.following);
-        setCount((prev) =>
+        const updatedCount =
           typeof data.followerCount === "number"
             ? data.followerCount
             : data.following
-              ? prev + 1
-              : Math.max(0, prev - 1)
+              ? count + 1
+              : Math.max(0, count - 1);
+        setCount(updatedCount);
+        window.dispatchEvent(
+          new CustomEvent("touchline:follower-count", {
+            detail: { endpoint: `/api/clubs/${slug}/connections`, count: updatedCount },
+          })
         );
         router.refresh();
       }

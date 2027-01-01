@@ -45,6 +45,11 @@ export function FollowPlayerButton({
     setFollowing(nextFollowing);
     setCount(nextCount);
     onFollowChange?.(nextFollowing, nextCount);
+    window.dispatchEvent(
+      new CustomEvent("touchline:follower-count", {
+        detail: { endpoint: `/api/players/${playerProfileId}/connections`, count: nextCount },
+      })
+    );
     setPending(true);
 
     try {
@@ -64,6 +69,11 @@ export function FollowPlayerButton({
       setFollowing(confirmedFollowing);
       setCount(confirmedCount);
       onFollowChange?.(confirmedFollowing, confirmedCount);
+      window.dispatchEvent(
+        new CustomEvent("touchline:follower-count", {
+          detail: { endpoint: `/api/players/${playerProfileId}/connections`, count: confirmedCount },
+        })
+      );
       router.refresh();
     } catch {
       setFollowing(prevFollowing);

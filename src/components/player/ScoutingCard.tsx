@@ -5,6 +5,7 @@ import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { FollowPlayerButton } from "@/components/player/FollowPlayerButton";
+import { FollowConnectionsTrigger } from "@/components/shared/FollowConnectionsTrigger";
 import { PostsSectionClient } from "@/components/shared/PostsSectionClient";
 import type { SafePlayerProfileDTO } from "@/lib/safeguarding";
 import type { FeedPostItem, ViewerAuthorIdentity } from "@/lib/feed-posts";
@@ -123,15 +124,13 @@ export function ScoutingCardView({
                     <span>Weight: {profile.weightKg} kg</span>
                   )}
                 </div>
-                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-chalk/80">
-                  <span>
-                    <strong className="text-white">{followerCount}</strong> Followers
-                  </span>
-                  <span>·</span>
-                  <span>
-                    <strong className="text-white">{followingCount}</strong> Following
-                  </span>
-                </div>
+                <FollowConnectionsTrigger
+                  endpoint={`/api/players/${profile.id}/connections`}
+                  ownerName={profile.displayName}
+                  followerCount={followerCount}
+                  followingCount={followingCount}
+                  isAuthenticated={isAuthenticated}
+                />
               </div>
             </div>
 
