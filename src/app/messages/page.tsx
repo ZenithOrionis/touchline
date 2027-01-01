@@ -30,6 +30,7 @@ export default async function MessagesPage({
   let selectedFriendId: string | null = null;
   let initialMessages: DirectMessageDTO[] = [];
   let initialCanSend = false;
+  let clearedInitialUnread = 0;
 
   const candidateId =
     requestedFriendId && requestedFriendId !== user.id
@@ -46,10 +47,12 @@ export default async function MessagesPage({
       initialCanSend = friendInDirectory.isMutualFriend;
 
       if (friendInDirectory.conversationId) {
+        clearedInitialUnread = friendInDirectory.unreadCount;
         initialMessages = await loadInitialMessagesByConversationId(
           user.id,
           friendInDirectory.conversationId,
-          friendInDirectory.unreadCount
+          friendInDirectory.unreadCount,
+          selectedFriendId
         );
         directory.friends = directory.friends.map((f) =>
           f.friendUserId === selectedFriendId ? { ...f, unreadCount: 0 } : f
@@ -90,6 +93,7 @@ export default async function MessagesPage({
       initialSelectedFriendId={selectedFriendId}
       initialMessages={initialMessages}
       initialCanSend={initialCanSend}
+      initialClearedUnread={clearedInitialUnread}
     />
   );
 }

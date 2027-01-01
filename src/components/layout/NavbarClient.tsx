@@ -39,6 +39,26 @@ export function NavbarClient({
   const pathname = usePathname();
   const router = useRouter();
   const [mobileOpen, setMobileOpen] = React.useState(false);
+  const [liveUnreadNotifs, setLiveUnreadNotifs] = React.useState(unreadNotifications);
+  const [liveUnreadDms, setLiveUnreadDms] = React.useState(unreadMessages);
+
+  React.useEffect(() => {
+    setLiveUnreadNotifs(unreadNotifications);
+    setLiveUnreadDms(unreadMessages);
+  }, [unreadNotifications, unreadMessages]);
+
+  React.useEffect(() => {
+    function onDmRead(e: Event) {
+      const detail = (e as CustomEvent<{ clearedCount?: number }>).detail;
+      const cleared = detail?.clearedCount ?? 0;
+      if (cleared > 0) {
+        setLiveUnreadDms((prev) => Math.max(0, prev - cleared));
+        setLiveUnreadNotifs((prev) => Math.max(0, prev - 1));
+      }
+    }
+    window.addEventListener("touchline:dm-read", onDmRead);
+    return () => window.removeEventListener("touchline:dm-read", onDmRead);
+  }, []);
 
   const links: Array<{ href: string; label: string }> = [
     { href: "/trials", label: "Trials" },
@@ -119,9 +139,9 @@ export function NavbarClient({
                   className="relative rounded-md p-2 text-chalk/90 hover:bg-pitch-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt"
                 >
                   <MessageSquare className="h-5 w-5" />
-                  {unreadMessages > 0 && (
+                  {liveUnreadDms > 0 && (
                     <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-volt px-1 text-[10px] font-bold text-volt-dark">
-                      {unreadMessages}
+                      {liveUnreadDms}
                     </span>
                   )}
                 </Link>
@@ -133,9 +153,9 @@ export function NavbarClient({
                 className="relative rounded-md p-2 text-chalk/90 hover:bg-pitch-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt"
               >
                 <Bell className="h-5 w-5" />
-                {unreadNotifications > 0 && (
+                {liveUnreadNotifs > 0 && (
                   <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-volt px-1 text-[10px] font-bold text-volt-dark">
-                    {unreadNotifications}
+                    {liveUnreadNotifs}
                   </span>
                 )}
               </Link>
@@ -223,7 +243,7 @@ export function NavbarClient({
                     : "text-chalk/90 hover:bg-pitch-800"
                 )}
               >
-                Messages {unreadMessages > 0 ? `(${unreadMessages})` : ""}
+                Messages {liveUnreadDms > 0 ? `(${liveUnreadDms})` : ""}
               </Link>
             )}
             {user ? (

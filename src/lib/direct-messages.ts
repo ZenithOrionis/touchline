@@ -47,6 +47,16 @@ export interface DirectMessageDTO {
   } | null;
 }
 
+export function clearDmNotificationsFromPeer(viewerId: string, peerUserId: string) {
+  return prisma.notification.deleteMany({
+    where: {
+      userId: viewerId,
+      type: "DIRECT_MESSAGE",
+      linkUrl: `/messages?friend=${peerUserId}`,
+    },
+  });
+}
+
 export function orderUserPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
@@ -411,10 +421,13 @@ export async function loadThreadWithPeerFast(
 
   if (unreadIds.length > 0) {
     const now = new Date();
-    await prisma.directMessage.updateMany({
-      where: { id: { in: unreadIds } },
-      data: { readAt: now },
-    });
+    await Promise.all([
+      prisma.directMessage.updateMany({
+        where: { id: { in: unreadIds } },
+        data: { readAt: now },
+      }),
+      clearDmNotificationsFromPeer(viewer.id, peerUserId),
+    ]);
     const unreadSet = new Set(unreadIds);
     finalMsgRows = finalMsgRows.map((m) =>
       unreadSet.has(m.id) ? { ...m, readAt: now } : m
@@ -448,6 +461,7 @@ export async function loadThreadWithPeerFast(
     status: 200 as const,
     conversationId,
     canSend: mutual,
+    clearedUnreadCount: unreadIds.length,
     friend: {
       userId: peer.id,
       displayName: identity.authorName,
@@ -461,14 +475,15 @@ export async function loadThreadWithPeerFast(
   };
 }
 
-/** Loads messages for an already-known conversationId via flat SQL (1 RTT when unreadCount === 0). */
+/** Loads messages for an already-known conversationId via flat SQL and clears matching DM notifications. */
 export async function loadInitialMessagesByConversationId(
   viewerId: string,
   conversationId: string,
-  unreadCount: number
+  unreadCount: number,
+  peerUserId?: string
 ): Promise<DirectMessageDTO[]> {
   const now = new Date();
-  const [, rows] = await Promise.all([
+  const [, , rows] = await Promise.all([
     unreadCount > 0
       ? prisma.directMessage.updateMany({
           where: {
@@ -479,6 +494,9 @@ export async function loadInitialMessagesByConversationId(
           },
           data: { readAt: now },
         })
+      : Promise.resolve(null),
+    peerUserId
+      ? clearDmNotificationsFromPeer(viewerId, peerUserId)
       : Promise.resolve(null),
     prisma.$queryRaw<RawMessageRow[]>`
       SELECT

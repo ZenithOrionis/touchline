@@ -2,6 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
+import { useRouter } from "next/navigation";
 import {
   ArrowLeft,
   Check,
@@ -47,6 +48,7 @@ export function MessagesClient({
   initialSelectedFriendId,
   initialMessages,
   initialCanSend,
+  initialClearedUnread = 0,
 }: {
   viewerId: string;
   initialFriends: FriendConversationSummary[];
@@ -54,7 +56,9 @@ export function MessagesClient({
   initialSelectedFriendId: string | null;
   initialMessages: DirectMessageDTO[];
   initialCanSend: boolean;
+  initialClearedUnread?: number;
 }) {
+  const router = useRouter();
   const [friends, setFriends] = React.useState<FriendConversationSummary[]>(initialFriends);
   const [followBackCandidates, setFollowBackCandidates] = React.useState<
     FollowBackCandidate[]
@@ -89,6 +93,14 @@ export function MessagesClient({
         canSend: initialCanSend,
         messages: initialMessages,
       });
+    }
+    if (initialClearedUnread > 0) {
+      window.dispatchEvent(
+        new CustomEvent("touchline:dm-read", {
+          detail: { clearedCount: initialClearedUnread },
+        })
+      );
+      router.refresh();
     }
     // Seed initial thread cache once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -148,6 +160,10 @@ export function MessagesClient({
     () => friends.find((f) => f.friendUserId === selectedFriendId) ?? null,
     [friends, selectedFriendId]
   );
+  const unreadMapRef = React.useRef<Map<string, number>>(new Map());
+  React.useEffect(() => {
+    unreadMapRef.current = new Map(friends.map((f) => [f.friendUserId, f.unreadCount]));
+  }, [friends]);
 
   React.useEffect(() => {
     bottomRef.current?.scrollIntoView({ behavior: "smooth" });
@@ -190,6 +206,11 @@ export function MessagesClient({
         if (typeof data.canSend === "boolean") {
           setCanSend(data.canSend);
         }
+        const serverCleared =
+          typeof data.clearedUnreadCount === "number" ? data.clearedUnreadCount : 0;
+        const clearedFromFriend =
+          serverCleared > 0 ? serverCleared : (unreadMapRef.current.get(friendUserId) ?? 0);
+
         setFriends((prev) =>
           prev.map((f) =>
             f.friendUserId === friendUserId
@@ -201,13 +222,21 @@ export function MessagesClient({
               : f
           )
         );
+        if (clearedFromFriend > 0) {
+          window.dispatchEvent(
+            new CustomEvent("touchline:dm-read", {
+              detail: { clearedCount: clearedFromFriend },
+            })
+          );
+          router.refresh();
+        }
       } catch {
         if (!silent) setError("Network error loading messages");
       } finally {
         if (!silent) setLoadingThread(false);
       }
     },
-    [viewerId]
+    [viewerId, router]
   );
 
   const refreshDirectory = React.useCallback(async () => {

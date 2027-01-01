@@ -2,7 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canAccessDirectMessages } from "@/lib/permissions";
-import { orderUserPair } from "@/lib/direct-messages";
+import { clearDmNotificationsFromPeer, orderUserPair } from "@/lib/direct-messages";
 
 export async function POST(
   _request: Request,
@@ -21,17 +21,20 @@ export async function POST(
     select: { id: true },
   });
 
-  if (conv) {
-    await prisma.directMessage.updateMany({
-      where: {
-        conversationId: conv.id,
-        recipientId: user.id,
-        readAt: null,
-        deletedAt: null,
-      },
-      data: { readAt: new Date() },
-    });
-  }
+  await Promise.all([
+    conv
+      ? prisma.directMessage.updateMany({
+          where: {
+            conversationId: conv.id,
+            recipientId: user.id,
+            readAt: null,
+            deletedAt: null,
+          },
+          data: { readAt: new Date() },
+        })
+      : Promise.resolve(null),
+    clearDmNotificationsFromPeer(user.id, peerUserId),
+  ]);
 
   return NextResponse.json({ ok: true });
 }

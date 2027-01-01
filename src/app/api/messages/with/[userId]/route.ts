@@ -39,6 +39,7 @@ export async function GET(
     {
       conversationId: result.conversationId,
       canSend: result.canSend,
+      clearedUnreadCount: result.clearedUnreadCount,
       friend: result.friend,
       messages: result.messages,
     },
