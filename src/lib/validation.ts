@@ -182,11 +182,14 @@ export const applicationMessageSchema = z.object({
   message: z.string().trim().min(2).max(500),
 });
 
-export const createPostSchema = z.object({
+const postWriteSchema = z.object({
   body: z.string().trim().min(2).max(800),
   imageUrl: optionalUrl,
   videoUrl: optionalUrl,
 });
+
+export const createPostSchema = postWriteSchema;
+export const updatePostSchema = postWriteSchema;
 
 export const createPostCommentSchema = z.object({
   body: z

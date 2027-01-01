@@ -3,13 +3,16 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Check, Heart, MessageCircle, Share2, Trash2, UserCheck, UserPlus, Video } from "lucide-react";
+import { Check, Crop, Heart, MessageCircle, Pencil, Share2, Trash2, Upload, UserCheck, UserPlus, Video, X } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { Textarea } from "@/components/ui/textarea";
+import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
 import { ReportDialog } from "@/components/shared/ReportDialog";
+import { fetchImageUrlAsFile, uploadImageFile } from "@/lib/upload-client";
 import { formatDateShort } from "@/lib/utils";
 import type { FeedCommentItem, FeedPostItem, ViewerAuthorIdentity } from "@/lib/feed-posts";
 
@@ -45,6 +48,14 @@ export function FeedPostCard({
   const [deletingCommentId, setDeletingCommentId] = React.useState<string | null>(null);
   const [confirmDeletePost, setConfirmDeletePost] = React.useState(false);
   const [deletingPost, setDeletingPost] = React.useState(false);
+  const [editingPost, setEditingPost] = React.useState(false);
+  const [editBody, setEditBody] = React.useState(post.body);
+  const [editVideoUrl, setEditVideoUrl] = React.useState(post.videoUrl ?? "");
+  const [editImageUrl, setEditImageUrl] = React.useState(post.imageUrl ?? "");
+  const [editCropFile, setEditCropFile] = React.useState<File | null>(null);
+  const [uploadingEditImage, setUploadingEditImage] = React.useState(false);
+  const [savingEdit, setSavingEdit] = React.useState(false);
+  const editFileRef = React.useRef<HTMLInputElement>(null);
   const [followingBusy, setFollowingBusy] = React.useState(false);
 
   const [copied, setCopied] = React.useState(false);
@@ -55,7 +66,61 @@ export function FeedPostCard({
     setLiked(post.likedByMe);
     setLikeCount(post.likeCount);
     setComments(post.comments);
-  }, [post.id, post.likedByMe, post.likeCount, post.comments]);
+    if (!editingPost) {
+      setEditBody(post.body);
+      setEditVideoUrl(post.videoUrl ?? "");
+      setEditImageUrl(post.imageUrl ?? "");
+    }
+  }, [post.id, post.likedByMe, post.likeCount, post.comments, post.body, post.videoUrl, post.imageUrl, editingPost]);
+
+  async function handleEditImageUpload(file: File) {
+    setError(null);
+    setEditCropFile(null);
+    setUploadingEditImage(true);
+    try {
+      const result = await uploadImageFile(file);
+      if (!result.ok) {
+        setError(result.error);
+        return;
+      }
+      setEditImageUrl(result.url);
+    } finally {
+      setUploadingEditImage(false);
+      if (editFileRef.current) editFileRef.current.value = "";
+    }
+  }
+
+  async function handleSavePostEdit(e: React.FormEvent) {
+    e.preventDefault();
+    if (savingEdit || uploadingEditImage) return;
+    setSavingEdit(true);
+    setError(null);
+    try {
+      const res = await fetch(`/api/posts/${post.id}`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          body: editBody,
+          imageUrl: editImageUrl || null,
+          videoUrl: editVideoUrl || null,
+        }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setError(data.error ?? "Could not update post");
+        return;
+      }
+      if (data.post) {
+        onPostUpdated?.(data.post as FeedPostItem);
+      }
+      setEditingPost(false);
+      router.refresh();
+    } catch {
+      setError("Network error updating post");
+    } finally {
+      setSavingEdit(false);
+    }
+  }
 
   async function handleToggleLike() {
     if (!isAuthenticated) {
@@ -239,7 +304,20 @@ export function FeedPostCard({
     Boolean(onToggleFollowPlayer);
 
   return (
-    <Card id={`post-${post.id}`} className="scroll-mt-24">
+    <>
+      <ImageCropDialog
+        file={editCropFile}
+        title="Crop Post Photo"
+        defaultPreset="free"
+        onCancel={() => {
+          setEditCropFile(null);
+          if (editFileRef.current) editFileRef.current.value = "";
+        }}
+        onConfirm={(croppedFile) => {
+          void handleEditImageUpload(croppedFile);
+        }}
+      />
+      <Card id={`post-${post.id}`} className="scroll-mt-24">
       <CardContent className="p-5 space-y-3">
         <div className="flex items-start justify-between gap-2">
           <div className="flex items-center gap-3 min-w-0">
@@ -305,6 +383,25 @@ export function FeedPostCard({
           </div>
 
           <div className="flex items-center gap-1 shrink-0">
+            {post.canEdit && !editingPost && (
+              <Button
+                type="button"
+                size="icon"
+                variant="ghost"
+                aria-label="Edit post"
+                title="Edit post"
+                onClick={() => {
+                  setEditBody(post.body);
+                  setEditVideoUrl(post.videoUrl ?? "");
+                  setEditImageUrl(post.imageUrl ?? "");
+                  setConfirmDeletePost(false);
+                  setEditingPost(true);
+                }}
+                className="h-8 w-8 text-muted-foreground hover:text-pitch-900"
+              >
+                <Pencil className="h-4 w-4" />
+              </Button>
+            )}
             {post.canDelete && (
               confirmDeletePost ? (
                 <div className="flex items-center gap-1">
@@ -374,30 +471,141 @@ export function FeedPostCard({
           </div>
         </div>
 
-        <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
-          {post.body}
-        </p>
+        {editingPost ? (
+          <form onSubmit={handleSavePostEdit} className="space-y-3 rounded-lg border bg-pitch-50/40 p-3.5">
+            <div className="space-y-1">
+              <Label htmlFor={`edit-body-${post.id}`} className="text-xs font-semibold">
+                Post Text
+              </Label>
+              <Textarea
+                id={`edit-body-${post.id}`}
+                required
+                value={editBody}
+                onChange={(e) => setEditBody(e.target.value)}
+                className="bg-white text-sm"
+              />
+            </div>
 
-        {post.imageUrl && (
-          <div className="w-full">
-            <img
-              src={post.imageUrl}
-              alt="Post attachment"
-              className="block h-auto w-auto max-h-[34rem] max-w-full rounded-lg border"
-            />
-          </div>
-        )}
+            <div className="space-y-1">
+              <Label htmlFor={`edit-video-${post.id}`} className="text-xs font-semibold">
+                Optional Video Highlight Link
+              </Label>
+              <Input
+                id={`edit-video-${post.id}`}
+                type="url"
+                value={editVideoUrl}
+                onChange={(e) => setEditVideoUrl(e.target.value)}
+                placeholder="https://..."
+                className="bg-white text-xs"
+              />
+            </div>
 
-        {post.videoUrl && (
-          <a
-            href={post.videoUrl}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="inline-flex items-center gap-1.5 text-xs font-semibold text-pitch-800 underline"
-          >
-            <Video className="h-3.5 w-3.5" />
-            Watch linked video
-          </a>
+            {editImageUrl && (
+              <div className="space-y-2">
+                <img
+                  src={editImageUrl}
+                  alt="Edited post preview"
+                  className="block h-auto w-auto max-h-72 max-w-full rounded-md border"
+                />
+                <div className="flex flex-wrap gap-2">
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const f = await fetchImageUrlAsFile(editImageUrl, "post-photo");
+                      if (f) setEditCropFile(f);
+                    }}
+                    className="h-7 gap-1 text-xs"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    Crop photo
+                  </Button>
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="secondary"
+                    onClick={() => setEditImageUrl("")}
+                    className="h-7 gap-1 text-xs"
+                  >
+                    <X className="h-3.5 w-3.5" />
+                    Remove photo
+                  </Button>
+                </div>
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center gap-2 pt-1">
+              <Label
+                htmlFor={`edit-image-${post.id}`}
+                className="cursor-pointer inline-flex h-8 items-center gap-1.5 rounded-md border bg-white px-3 text-xs font-semibold hover:bg-pitch-50"
+              >
+                <Upload className="h-3.5 w-3.5" />
+                {uploadingEditImage ? "Uploading..." : editImageUrl ? "Change Photo" : "Add Photo"}
+              </Label>
+              <input
+                ref={editFileRef}
+                id={`edit-image-${post.id}`}
+                type="file"
+                accept="image/png,image/jpeg,image/webp"
+                className="sr-only"
+                onChange={(e) => {
+                  const file = e.target.files?.[0];
+                  if (file) {
+                    setError(null);
+                    setEditCropFile(file);
+                  }
+                }}
+              />
+              <div className="ml-auto flex items-center gap-2">
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  disabled={savingEdit || uploadingEditImage}
+                  onClick={() => setEditingPost(false)}
+                >
+                  Cancel
+                </Button>
+                <Button
+                  type="submit"
+                  size="sm"
+                  variant="accent"
+                  disabled={savingEdit || uploadingEditImage}
+                >
+                  {savingEdit ? "Saving..." : "Save Changes"}
+                </Button>
+              </div>
+            </div>
+          </form>
+        ) : (
+          <>
+            <p className="whitespace-pre-line text-sm leading-relaxed text-foreground">
+              {post.body}
+            </p>
+
+            {post.imageUrl && (
+              <div className="w-full">
+                <img
+                  src={post.imageUrl}
+                  alt="Post attachment"
+                  className="block h-auto w-auto max-h-[34rem] max-w-full rounded-lg border"
+                />
+              </div>
+            )}
+
+            {post.videoUrl && (
+              <a
+                href={post.videoUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="inline-flex items-center gap-1.5 text-xs font-semibold text-pitch-800 underline"
+              >
+                <Video className="h-3.5 w-3.5" />
+                Watch linked video
+              </a>
+            )}
+          </>
         )}
 
         {error && (
@@ -571,5 +779,6 @@ export function FeedPostCard({
         )}
       </CardContent>
     </Card>
+    </>
   );
 }

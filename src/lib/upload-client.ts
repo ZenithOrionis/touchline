@@ -39,3 +39,20 @@ export async function uploadImageFile(
     return { ok: false, error: "Network error uploading image" };
   }
 }
+
+/** Fetches an existing uploaded image URL as a File so users can crop already-attached photos. */
+export async function fetchImageUrlAsFile(
+  url: string,
+  filenameBase = "photo"
+): Promise<File | null> {
+  try {
+    const res = await fetch(url);
+    if (!res.ok) return null;
+    const blob = await res.blob();
+    const mime = ALLOWED_MIME_TYPES.has(blob.type) ? blob.type : "image/jpeg";
+    const ext = mime === "image/png" ? ".png" : mime === "image/webp" ? ".webp" : ".jpg";
+    return new File([blob], `${filenameBase}${ext}`, { type: mime });
+  } catch {
+    return null;
+  }
+}

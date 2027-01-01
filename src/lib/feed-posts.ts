@@ -1,6 +1,6 @@
 import { prisma } from "./db";
 import { isMinor } from "./age";
-import { canDeleteFeedPost } from "./permissions";
+import { canDeleteFeedPost, canEditFeedPost } from "./permissions";
 import type { SessionUser } from "./auth";
 
 export interface FeedCommentItem {
@@ -31,6 +31,7 @@ export interface FeedPostItem {
   likedByMe: boolean;
   commentCount: number;
   comments: FeedCommentItem[];
+  canEdit: boolean;
   canDelete: boolean;
 }
 
@@ -301,6 +302,10 @@ export function serializeFeedPost(
     likedByMe: Boolean(viewer && post.likes.length > 0),
     commentCount: comments.length,
     comments,
+    canEdit: canEditFeedPost(viewer, {
+      authorUserId: post.authorUserId,
+      clubId: post.clubId,
+    }).allowed,
     canDelete: canDeleteFeedPost(viewer, {
       authorUserId: post.authorUserId,
       clubId: post.clubId,

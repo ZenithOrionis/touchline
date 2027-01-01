@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { ShieldCheck, Trash2, Upload } from "lucide-react";
+import { Crop, ShieldCheck, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { uploadImageFile } from "@/lib/upload-client";
+import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
+import { fetchImageUrlAsFile, uploadImageFile } from "@/lib/upload-client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -69,9 +70,16 @@ export function PlayerProfileEditClient({
   const [statusMsg, setStatusMsg] = React.useState<string | null>(null);
   const [error, setError] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [cropRequest, setCropRequest] = React.useState<{
+    file: File;
+    target: "avatar" | "achievement";
+  } | null>(null);
+  const avatarInputRef = React.useRef<HTMLInputElement>(null);
+  const achInputRef = React.useRef<HTMLInputElement>(null);
 
   async function uploadImage(file: File, target: "avatar" | "achievement") {
     setError(null);
+    setCropRequest(null);
     const result = await uploadImageFile(file);
     if (!result.ok) {
       setError(result.error);
@@ -79,6 +87,8 @@ export function PlayerProfileEditClient({
     }
     if (target === "avatar") setAvatarUrl(result.url);
     else setAchImageUrl(result.url);
+    if (avatarInputRef.current) avatarInputRef.current.value = "";
+    if (achInputRef.current) achInputRef.current.value = "";
   }
 
   async function handleProfileSave(e: React.FormEvent) {
@@ -237,27 +247,43 @@ export function PlayerProfileEditClient({
         </CardHeader>
         <CardContent>
           <form onSubmit={handleProfileSave} className="space-y-4">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               <img
                 src={avatarUrl || profile.avatarUrl || ""}
                 alt="Profile avatar preview"
                 className="h-16 w-16 rounded-lg border object-cover object-top"
               />
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <Label htmlFor="avatar-upload" className="cursor-pointer inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-pitch-50">
                   <Upload className="h-3.5 w-3.5" />
                   Upload Photo (PNG/JPEG/WebP)
                 </Label>
                 <input
+                  ref={avatarInputRef}
                   id="avatar-upload"
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   className="sr-only"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void uploadImage(file, "avatar");
+                    if (file) setCropRequest({ file, target: "avatar" });
                   }}
                 />
+                {avatarUrl && !avatarUrl.startsWith("data:image/svg+xml") && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const f = await fetchImageUrlAsFile(avatarUrl, "avatar");
+                      if (f) setCropRequest({ file: f, target: "avatar" });
+                    }}
+                    className="h-8 gap-1 text-xs"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    Crop Photo
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -549,12 +575,13 @@ export function PlayerProfileEditClient({
               <div className="space-y-1">
                 <Label htmlFor="ach-image">Optional Photo</Label>
                 <Input
+                  ref={achInputRef}
                   id="ach-image"
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void uploadImage(file, "achievement");
+                    if (file) setCropRequest({ file, target: "achievement" });
                   }}
                 />
                 {achImageUrl && (
@@ -570,6 +597,22 @@ export function PlayerProfileEditClient({
           </form>
         </CardContent>
       </Card>
+      <ImageCropDialog
+        file={cropRequest?.file ?? null}
+        title={cropRequest?.target === "avatar" ? "Crop Profile Picture" : "Crop Achievement Photo"}
+        defaultPreset={cropRequest?.target === "avatar" ? "1:1" : "free"}
+        circularPreview={cropRequest?.target === "avatar"}
+        onCancel={() => {
+          setCropRequest(null);
+          if (avatarInputRef.current) avatarInputRef.current.value = "";
+          if (achInputRef.current) achInputRef.current.value = "";
+        }}
+        onConfirm={(croppedFile) => {
+          if (cropRequest) {
+            void uploadImage(croppedFile, cropRequest.target);
+          }
+        }}
+      />
     </div>
   );
 }

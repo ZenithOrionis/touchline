@@ -3,9 +3,10 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { Trash2, Upload } from "lucide-react";
+import { Crop, Trash2, Upload } from "lucide-react";
 import { Button } from "@/components/ui/button";
-import { uploadImageFile } from "@/lib/upload-client";
+import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
+import { fetchImageUrlAsFile, uploadImageFile } from "@/lib/upload-client";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Select } from "@/components/ui/select";
@@ -53,15 +54,19 @@ export function ClubEditClient({ club }: { club: ClubEditData }) {
   const [error, setError] = React.useState<string | null>(null);
   const [savedMsg, setSavedMsg] = React.useState<string | null>(null);
   const [saving, setSaving] = React.useState(false);
+  const [cropCrestFile, setCropCrestFile] = React.useState<File | null>(null);
+  const crestInputRef = React.useRef<HTMLInputElement>(null);
 
   async function uploadCrest(file: File) {
     setError(null);
+    setCropCrestFile(null);
     const result = await uploadImageFile(file);
     if (!result.ok) {
       setError(result.error);
       return;
     }
     setCrestUrl(result.url);
+    if (crestInputRef.current) crestInputRef.current.value = "";
   }
 
   async function handleSave(e: React.FormEvent) {
@@ -160,25 +165,41 @@ export function ClubEditClient({ club }: { club: ClubEditData }) {
         </CardHeader>
         <CardContent>
           <form onSubmit={handleSave} className="space-y-4">
-            <div className="flex items-center gap-4">
+            <div className="flex flex-wrap items-center gap-4">
               {crestUrl && (
                 <img src={crestUrl} alt="Club crest preview" className="h-16 w-16 rounded-lg border object-cover" />
               )}
-              <div>
+              <div className="flex flex-wrap items-center gap-2">
                 <Label htmlFor="crest-upload" className="cursor-pointer inline-flex items-center gap-1.5 rounded-md border px-3 py-1.5 text-xs font-semibold hover:bg-pitch-50">
                   <Upload className="h-3.5 w-3.5" />
                   Upload Club Crest
                 </Label>
                 <input
+                  ref={crestInputRef}
                   id="crest-upload"
                   type="file"
                   accept="image/png,image/jpeg,image/webp"
                   className="sr-only"
                   onChange={(e) => {
                     const file = e.target.files?.[0];
-                    if (file) void uploadCrest(file);
+                    if (file) setCropCrestFile(file);
                   }}
                 />
+                {crestUrl && !crestUrl.startsWith("data:image/svg+xml") && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant="outline"
+                    onClick={async () => {
+                      const f = await fetchImageUrlAsFile(crestUrl, "crest");
+                      if (f) setCropCrestFile(f);
+                    }}
+                    className="h-8 gap-1 text-xs"
+                  >
+                    <Crop className="h-3.5 w-3.5" />
+                    Crop Crest
+                  </Button>
+                )}
               </div>
             </div>
 
@@ -282,6 +303,18 @@ export function ClubEditClient({ club }: { club: ClubEditData }) {
           </form>
         </CardContent>
       </Card>
+      <ImageCropDialog
+        file={cropCrestFile}
+        title="Crop Club Crest"
+        defaultPreset="1:1"
+        onCancel={() => {
+          setCropCrestFile(null);
+          if (crestInputRef.current) crestInputRef.current.value = "";
+        }}
+        onConfirm={(croppedFile) => {
+          void uploadCrest(croppedFile);
+        }}
+      />
     </div>
   );
 }

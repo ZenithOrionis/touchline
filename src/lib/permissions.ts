@@ -192,6 +192,40 @@ export function canDeleteFeedPost(
   };
 }
 
+/** Post author (18+ for players) or owning club admin may edit a post. */
+export function canEditFeedPost(
+  user: SessionUser | null,
+  post: { authorUserId: string; clubId: string | null }
+): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (post.authorUserId === user.id) {
+    if (user.role === "PLAYER" && isMinor(user.dateOfBirth)) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Under-18 players cannot edit public feed posts",
+      };
+    }
+    return { allowed: true, status: 200 };
+  }
+
+  if (
+    post.clubId &&
+    user.role === "CLUB_ADMIN" &&
+    user.clubs.some((c) => c.clubId === post.clubId)
+  ) {
+    return { allowed: true, status: 200 };
+  }
+
+  return {
+    allowed: false,
+    status: 403,
+    reason: "You do not have permission to edit this post",
+  };
+}
+
 export function canAccessAdminQueue(user: SessionUser | null): PermissionResult {
   const auth = requireAuthenticated(user);
   if (!auth.allowed || !user) return auth;
