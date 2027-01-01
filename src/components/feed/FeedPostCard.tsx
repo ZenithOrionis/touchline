@@ -11,6 +11,7 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
+import { ZoomableImage } from "@/components/shared/ZoomableImage";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { fetchImageUrlAsFile, uploadImageFile } from "@/lib/upload-client";
 import { formatDateShort } from "@/lib/utils";
@@ -586,7 +587,7 @@ export function FeedPostCard({
 
             {post.imageUrl && (
               <div className="w-full">
-                <img
+                <ZoomableImage
                   src={post.imageUrl}
                   alt="Post attachment"
                   loading="lazy"

@@ -6,6 +6,7 @@ import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { FollowPlayerButton } from "@/components/player/FollowPlayerButton";
 import { FollowConnectionsTrigger } from "@/components/shared/FollowConnectionsTrigger";
+import { ZoomableImage } from "@/components/shared/ZoomableImage";
 import { PostsSectionClient } from "@/components/shared/PostsSectionClient";
 import type { SafePlayerProfileDTO } from "@/lib/safeguarding";
 import type { FeedPostItem, ViewerAuthorIdentity } from "@/lib/feed-posts";
@@ -304,10 +305,11 @@ export function ScoutingCardView({
                   </p>
                   <p className="text-sm text-foreground">{item.description}</p>
                   {item.imageUrl && (
-                    <img
+                    <ZoomableImage
                       src={item.imageUrl}
                       alt={item.title}
-                      className="mt-2 block h-auto w-auto max-h-96 max-w-full rounded-md border"
+                      buttonClassName="mt-2"
+                      className="block h-auto w-auto max-h-96 max-w-full rounded-md border"
                     />
                   )}
                   {item.videoUrl && (

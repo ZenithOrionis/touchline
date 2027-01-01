@@ -24,6 +24,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
+import { ZoomableImage } from "@/components/shared/ZoomableImage";
 import { uploadImageFile } from "@/lib/upload-client";
 import { cn, formatDateShort } from "@/lib/utils";
 import type {
@@ -926,7 +927,7 @@ export function MessagesClient({
                                 ) : (
                                   <>
                                     {msg.imageUrl && (
-                                      <img
+                                      <ZoomableImage
                                         src={msg.imageUrl}
                                         alt="Message attachment"
                                         className="block h-auto w-auto max-h-72 max-w-full rounded-md border"
