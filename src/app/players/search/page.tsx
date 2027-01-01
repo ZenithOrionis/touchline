@@ -14,8 +14,9 @@ import {
   AVAILABILITY_OPTIONS,
   POSITIONS,
   PREFERRED_FEET,
-  REGIONS,
 } from "@/lib/constants";
+import { matchesRegionFilter, parseRegion } from "@/lib/india-locations";
+import { RegionFilterSelects } from "@/components/shared/RegionSelector";
 
 export const dynamic = "force-dynamic";
 
@@ -26,6 +27,8 @@ export default async function PlayerSearchPage({
     position?: string;
     ageGroup?: string;
     foot?: string;
+    state?: string;
+    district?: string;
     region?: string;
     availability?: string;
   }>;
@@ -56,11 +59,13 @@ export default async function PlayerSearchPage({
   }
 
   const filters = await searchParams;
+  const activeState = filters.state || (filters.region ? parseRegion(filters.region).state : "");
+  const activeDistrict = filters.district ?? "";
+
   const profiles = await prisma.playerProfile.findMany({
     where: {
       user: { suspended: false },
       ...(filters.foot ? { preferredFoot: filters.foot } : {}),
-      ...(filters.region ? { region: filters.region } : {}),
       ...(filters.availability ? { availability: filters.availability } : {}),
       ...(filters.position
         ? {
@@ -82,6 +87,9 @@ export default async function PlayerSearchPage({
   const now = new Date();
   const safePlayers = profiles
     .filter((p) => {
+      if (!matchesRegionFilter(p.region, activeState, activeDistrict)) {
+        return false;
+      }
       if (isMinor(p.user.dateOfBirth, now) && p.consentStatus !== "APPROVED") {
         return false;
       }
@@ -117,7 +125,7 @@ export default async function PlayerSearchPage({
 
       <form
         method="GET"
-        className="grid grid-cols-1 gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 lg:grid-cols-6"
+        className="grid grid-cols-1 gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 lg:grid-cols-7"
       >
         <div>
           <label htmlFor="ps-pos" className="mb-1 block text-xs font-semibold">
@@ -176,24 +184,11 @@ export default async function PlayerSearchPage({
           </select>
         </div>
 
-        <div>
-          <label htmlFor="ps-region" className="mb-1 block text-xs font-semibold">
-            Region
-          </label>
-          <select
-            id="ps-region"
-            name="region"
-            defaultValue={filters.region ?? ""}
-            className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-sm"
-          >
-            <option value="">All Regions</option>
-            {REGIONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </div>
+        <RegionFilterSelects
+          idPrefix="ps-region"
+          initialState={activeState}
+          initialDistrict={activeDistrict}
+        />
 
         <div>
           <label htmlFor="ps-avail" className="mb-1 block text-xs font-semibold">

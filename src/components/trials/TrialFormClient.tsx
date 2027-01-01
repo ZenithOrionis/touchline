@@ -12,10 +12,11 @@ import { NonPaymentNotice } from "@/components/trials/NonPaymentNotice";
 import {
   COMPETITION_LEVELS,
   POSITIONS,
-  REGIONS,
   TRIAL_GENDERS,
   TRIAL_STATUSES,
 } from "@/lib/constants";
+import { DEFAULT_REGION } from "@/lib/india-locations";
+import { RegionSelector } from "@/components/shared/RegionSelector";
 
 interface TrialFormProps {
   mode: "create" | "edit";
@@ -65,7 +66,7 @@ export function TrialFormClient({
   const [competitionLevel, setCompetitionLevel] = React.useState(
     initial?.competitionLevel ?? "Semi-Professional"
   );
-  const [region, setRegion] = React.useState(initial?.region ?? REGIONS[0]);
+  const [region, setRegion] = React.useState(initial?.region ?? DEFAULT_REGION);
   const [trialDate, setTrialDate] = React.useState(initial?.trialDate ?? "");
   const [trialTime, setTrialTime] = React.useState(initial?.trialTime ?? "19:00");
   const [venue, setVenue] = React.useState(initial?.venue ?? "");
@@ -276,15 +277,12 @@ export function TrialFormClient({
                 />
               </div>
 
-              <div className="space-y-1.5">
-                <Label htmlFor="trial-region">Region</Label>
-                <Select id="trial-region" value={region} onChange={(e) => setRegion(e.target.value)}>
-                  {REGIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </Select>
+              <div className="sm:col-span-2">
+                <RegionSelector
+                  idPrefix="trial-region"
+                  value={region}
+                  onChange={setRegion}
+                />
               </div>
 
               <div className="space-y-1.5">

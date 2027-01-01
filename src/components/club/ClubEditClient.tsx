@@ -12,7 +12,8 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { COMPETITION_LEVELS, REGIONS, TRIAL_GENDERS } from "@/lib/constants";
+import { COMPETITION_LEVELS, TRIAL_GENDERS } from "@/lib/constants";
+import { RegionSelector } from "@/components/shared/RegionSelector";
 
 interface ClubEditData {
   id: string;
@@ -186,15 +187,12 @@ export function ClubEditClient({ club }: { club: ClubEditData }) {
                 <Label htmlFor="club-name">Club Name</Label>
                 <Input id="club-name" required value={name} onChange={(e) => setName(e.target.value)} />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="club-region">Region</Label>
-                <Select id="club-region" value={region} onChange={(e) => setRegion(e.target.value)}>
-                  {REGIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </Select>
+              <div className="sm:col-span-2">
+                <RegionSelector
+                  idPrefix="club-region"
+                  value={region}
+                  onChange={setRegion}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="club-location">Ground / Location</Label>

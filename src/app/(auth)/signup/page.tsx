@@ -11,7 +11,9 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
-import { COMPETITION_LEVELS, FOOTBALL_CATEGORIES, POSITIONS, REGIONS } from "@/lib/constants";
+import { RegionSelector } from "@/components/shared/RegionSelector";
+import { COMPETITION_LEVELS, FOOTBALL_CATEGORIES, POSITIONS } from "@/lib/constants";
+import { DEFAULT_REGION } from "@/lib/india-locations";
 
 type SignupRole = "PLAYER" | "GUARDIAN" | "CLUB_ADMIN";
 
@@ -22,7 +24,7 @@ export default function SignupPage() {
   const [password, setPassword] = React.useState("");
   const [dateOfBirth, setDateOfBirth] = React.useState("");
   const [displayName, setDisplayName] = React.useState("");
-  const [region, setRegion] = React.useState<string>(REGIONS[0]);
+  const [region, setRegion] = React.useState<string>(DEFAULT_REGION);
   const [footballCategory, setFootballCategory] = React.useState<string>("MENS");
   const [primaryPosition, setPrimaryPosition] = React.useState<string>("CM");
   const [clubName, setClubName] = React.useState("");
@@ -192,48 +194,41 @@ export default function SignupPage() {
             </div>
 
             {role === "PLAYER" && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="signup-region">Region</Label>
-                  <Select
-                    id="signup-region"
-                    value={region}
-                    onChange={(e) => setRegion(e.target.value)}
-                  >
-                    {REGIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="signup-category">Football Category</Label>
-                  <Select
-                    id="signup-category"
-                    value={footballCategory}
-                    onChange={(e) => setFootballCategory(e.target.value)}
-                  >
-                    {FOOTBALL_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat === "MENS" ? "Men's / Boys'" : "Women's / Girls'"}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="signup-pos">Primary Position</Label>
-                  <Select
-                    id="signup-pos"
-                    value={primaryPosition}
-                    onChange={(e) => setPrimaryPosition(e.target.value)}
-                  >
-                    {POSITIONS.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.code} — {p.label}
-                      </option>
-                    ))}
-                  </Select>
+              <div className="space-y-4">
+                <RegionSelector
+                  idPrefix="signup-player-region"
+                  value={region}
+                  onChange={setRegion}
+                />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="signup-category">Football Category</Label>
+                    <Select
+                      id="signup-category"
+                      value={footballCategory}
+                      onChange={(e) => setFootballCategory(e.target.value)}
+                    >
+                      {FOOTBALL_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat === "MENS" ? "Men's / Boys'" : "Women's / Girls'"}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="signup-pos">Primary Position</Label>
+                    <Select
+                      id="signup-pos"
+                      value={primaryPosition}
+                      onChange={(e) => setPrimaryPosition(e.target.value)}
+                    >
+                      {POSITIONS.map((p) => (
+                        <option key={p.code} value={p.code}>
+                          {p.code} — {p.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
               </div>
             )}
@@ -254,19 +249,12 @@ export default function SignupPage() {
                       placeholder="e.g. Elmbridge FC"
                     />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="club-region">Region</Label>
-                    <Select
-                      id="club-region"
+                  <div className="sm:col-span-2">
+                    <RegionSelector
+                      idPrefix="signup-club-region"
                       value={region}
-                      onChange={(e) => setRegion(e.target.value)}
-                    >
-                      {REGIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </Select>
+                      onChange={setRegion}
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="club-league">League</Label>

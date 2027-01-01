@@ -9,7 +9,9 @@ import { Select } from "@/components/ui/select";
 import { Textarea } from "@/components/ui/textarea";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/components/ui/card";
-import { COMPETITION_LEVELS, FOOTBALL_CATEGORIES, POSITIONS, REGIONS } from "@/lib/constants";
+import { COMPETITION_LEVELS, FOOTBALL_CATEGORIES, POSITIONS } from "@/lib/constants";
+import { DEFAULT_REGION } from "@/lib/india-locations";
+import { RegionSelector } from "@/components/shared/RegionSelector";
 
 type OnboardingRole = "PLAYER" | "GUARDIAN" | "CLUB_ADMIN";
 
@@ -23,7 +25,7 @@ export function GoogleOnboardingClient({
   const [role, setRole] = React.useState<OnboardingRole>("PLAYER");
   const [displayName, setDisplayName] = React.useState(suggestedName);
   const [dateOfBirth, setDateOfBirth] = React.useState("");
-  const [region, setRegion] = React.useState<string>(REGIONS[0]);
+  const [region, setRegion] = React.useState<string>(DEFAULT_REGION);
   const [footballCategory, setFootballCategory] = React.useState<string>("MENS");
   const [primaryPosition, setPrimaryPosition] = React.useState<string>("CM");
   const [clubName, setClubName] = React.useState("");
@@ -158,44 +160,41 @@ export function GoogleOnboardingClient({
             </div>
 
             {role === "PLAYER" && (
-              <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
-                <div className="space-y-1.5">
-                  <Label htmlFor="google-region">Region</Label>
-                  <Select id="google-region" value={region} onChange={(e) => setRegion(e.target.value)}>
-                    {REGIONS.map((r) => (
-                      <option key={r} value={r}>
-                        {r}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="google-category">Football Category</Label>
-                  <Select
-                    id="google-category"
-                    value={footballCategory}
-                    onChange={(e) => setFootballCategory(e.target.value)}
-                  >
-                    {FOOTBALL_CATEGORIES.map((cat) => (
-                      <option key={cat} value={cat}>
-                        {cat === "MENS" ? "Men's / Boys'" : "Women's / Girls'"}
-                      </option>
-                    ))}
-                  </Select>
-                </div>
-                <div className="space-y-1.5">
-                  <Label htmlFor="google-pos">Primary Position</Label>
-                  <Select
-                    id="google-pos"
-                    value={primaryPosition}
-                    onChange={(e) => setPrimaryPosition(e.target.value)}
-                  >
-                    {POSITIONS.map((p) => (
-                      <option key={p.code} value={p.code}>
-                        {p.code} — {p.label}
-                      </option>
-                    ))}
-                  </Select>
+              <div className="space-y-4">
+                <RegionSelector
+                  idPrefix="google-player-region"
+                  value={region}
+                  onChange={setRegion}
+                />
+                <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+                  <div className="space-y-1.5">
+                    <Label htmlFor="google-category">Football Category</Label>
+                    <Select
+                      id="google-category"
+                      value={footballCategory}
+                      onChange={(e) => setFootballCategory(e.target.value)}
+                    >
+                      {FOOTBALL_CATEGORIES.map((cat) => (
+                        <option key={cat} value={cat}>
+                          {cat === "MENS" ? "Men's / Boys'" : "Women's / Girls'"}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
+                  <div className="space-y-1.5">
+                    <Label htmlFor="google-pos">Primary Position</Label>
+                    <Select
+                      id="google-pos"
+                      value={primaryPosition}
+                      onChange={(e) => setPrimaryPosition(e.target.value)}
+                    >
+                      {POSITIONS.map((p) => (
+                        <option key={p.code} value={p.code}>
+                          {p.code} — {p.label}
+                        </option>
+                      ))}
+                    </Select>
+                  </div>
                 </div>
               </div>
             )}
@@ -207,15 +206,12 @@ export function GoogleOnboardingClient({
                     <Label htmlFor="g-club-name">Club Name</Label>
                     <Input id="g-club-name" required value={clubName} onChange={(e) => setClubName(e.target.value)} />
                   </div>
-                  <div className="space-y-1.5">
-                    <Label htmlFor="g-club-region">Region</Label>
-                    <Select id="g-club-region" value={region} onChange={(e) => setRegion(e.target.value)}>
-                      {REGIONS.map((r) => (
-                        <option key={r} value={r}>
-                          {r}
-                        </option>
-                      ))}
-                    </Select>
+                  <div className="sm:col-span-2">
+                    <RegionSelector
+                      idPrefix="google-club-region"
+                      value={region}
+                      onChange={setRegion}
+                    />
                   </div>
                   <div className="space-y-1.5">
                     <Label htmlFor="g-club-league">League</Label>

@@ -6,7 +6,9 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NonPaymentNotice } from "@/components/trials/NonPaymentNotice";
-import { COMPETITION_LEVELS, POSITIONS, REGIONS } from "@/lib/constants";
+import { RegionFilterSelects } from "@/components/shared/RegionSelector";
+import { COMPETITION_LEVELS, POSITIONS } from "@/lib/constants";
+import { matchesRegionFilter, parseRegion } from "@/lib/india-locations";
 import { formatDateShort } from "@/lib/utils";
 
 export const dynamic = "force-dynamic";
@@ -15,6 +17,8 @@ export default async function TrialsListPage({
   searchParams,
 }: {
   searchParams: Promise<{
+    state?: string;
+    district?: string;
     region?: string;
     position?: string;
     ageGroup?: string;
@@ -24,12 +28,13 @@ export default async function TrialsListPage({
 }) {
   const filters = await searchParams;
   const user = await getCurrentUser();
+  const activeState = filters.state || (filters.region ? parseRegion(filters.region).state : "");
+  const activeDistrict = filters.district ?? "";
 
   const trials = await prisma.trial.findMany({
     where: {
       status: "OPEN",
       club: { verificationStatus: "VERIFIED" },
-      ...(filters.region ? { region: filters.region } : {}),
       ...(filters.level ? { competitionLevel: filters.level } : {}),
       ...(filters.dateFrom ? { trialDate: { gte: new Date(filters.dateFrom) } } : {}),
     },
@@ -41,8 +46,11 @@ export default async function TrialsListPage({
     orderBy: { trialDate: "asc" },
   });
 
-  // Position & ageGroup filter refinement
+  // Position, region, & ageGroup filter refinement
   const filtered = trials.filter((t) => {
+    if (!matchesRegionFilter(t.region, activeState, activeDistrict)) {
+      return false;
+    }
     if (filters.position) {
       const codes = t.positionsWanted.split(",").map((s) => s.trim());
       if (!codes.includes("ANY") && !codes.includes(filters.position)) {
@@ -80,26 +88,13 @@ export default async function TrialsListPage({
       {/* Filter Form (GET searchParams) */}
       <form
         method="GET"
-        className="grid grid-cols-1 gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 lg:grid-cols-6"
+        className="grid grid-cols-1 gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 lg:grid-cols-7"
       >
-        <div>
-          <label htmlFor="f-region" className="mb-1 block text-xs font-semibold text-pitch-900">
-            Region
-          </label>
-          <select
-            id="f-region"
-            name="region"
-            defaultValue={filters.region ?? ""}
-            className="h-9 w-full rounded-md border border-input bg-white px-2.5 text-sm"
-          >
-            <option value="">All Regions</option>
-            {REGIONS.map((r) => (
-              <option key={r} value={r}>
-                {r}
-              </option>
-            ))}
-          </select>
-        </div>
+        <RegionFilterSelects
+          idPrefix="f-region"
+          initialState={activeState}
+          initialDistrict={activeDistrict}
+        />
 
         <div>
           <label htmlFor="f-pos" className="mb-1 block text-xs font-semibold text-pitch-900">

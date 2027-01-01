@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { canSearchPlayers } from "@/lib/permissions";
 import { getAgeGroupLabel, isMinor } from "@/lib/age";
 import { serializeSafePlayerProfile } from "@/lib/safeguarding";
+import { matchesRegionFilter, parseRegion } from "@/lib/india-locations";
 
 export async function GET(request: Request) {
   const user = await getCurrentUser();
@@ -17,13 +18,14 @@ export async function GET(request: Request) {
   const ageGroup = searchParams.get("ageGroup") || "";
   const foot = searchParams.get("foot") || "";
   const region = searchParams.get("region") || "";
+  const state = searchParams.get("state") || (region ? parseRegion(region).state : "");
+  const district = searchParams.get("district") || "";
   const availability = searchParams.get("availability") || "";
 
   const profiles = await prisma.playerProfile.findMany({
     where: {
       user: { suspended: false },
       ...(foot ? { preferredFoot: foot } : {}),
-      ...(region ? { region } : {}),
       ...(availability ? { availability } : {}),
       ...(position
         ? { OR: [{ primaryPosition: position }, { secondaryPosition: position }] }
@@ -40,6 +42,9 @@ export async function GET(request: Request) {
   const now = new Date();
   const safeResults = profiles
     .filter((p) => {
+      if (!matchesRegionFilter(p.region, state, district)) {
+        return false;
+      }
       if (isMinor(p.user.dateOfBirth, now) && p.consentStatus !== "APPROVED") {
         return false;
       }

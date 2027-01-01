@@ -18,8 +18,9 @@ import {
   FOOTBALL_CATEGORIES,
   POSITIONS,
   PREFERRED_FEET,
-  REGIONS,
 } from "@/lib/constants";
+import { NATIONALITIES } from "@/lib/nationalities";
+import { RegionSelector } from "@/components/shared/RegionSelector";
 import type { SafePlayerProfileDTO } from "@/lib/safeguarding";
 import type { ScoutingCardAchievementItem, ScoutingCardCareerItem } from "./ScoutingCard";
 import { formatDateShort } from "@/lib/utils";
@@ -270,15 +271,12 @@ export function PlayerProfileEditClient({
                   onChange={(e) => setDisplayName(e.target.value)}
                 />
               </div>
-              <div className="space-y-1.5">
-                <Label htmlFor="edit-region">Region</Label>
-                <Select id="edit-region" value={region} onChange={(e) => setRegion(e.target.value)}>
-                  {REGIONS.map((r) => (
-                    <option key={r} value={r}>
-                      {r}
-                    </option>
-                  ))}
-                </Select>
+              <div className="sm:col-span-2">
+                <RegionSelector
+                  idPrefix="edit-player-region"
+                  value={region}
+                  onChange={setRegion}
+                />
               </div>
               <div className="space-y-1.5">
                 <Label htmlFor="edit-primary-pos">Primary Position</Label>
@@ -357,12 +355,18 @@ export function PlayerProfileEditClient({
               <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
                 <div className="space-y-1.5">
                   <Label htmlFor="edit-nationality">Nationality</Label>
-                  <Input
+                  <Select
                     id="edit-nationality"
                     value={nationality}
                     onChange={(e) => setNationality(e.target.value)}
-                    placeholder="e.g. India"
-                  />
+                  >
+                    <option value="">Select nationality (optional)</option>
+                    {NATIONALITIES.map((nat) => (
+                      <option key={nat} value={nat}>
+                        {nat}
+                      </option>
+                    ))}
+                  </Select>
                 </div>
                 <div className="space-y-1.5">
                   <Label htmlFor="edit-height">Height (cm)</Label>

@@ -5,13 +5,19 @@ import {
   FOOTBALL_CATEGORIES,
   POSITION_CODES,
   PREFERRED_FEET,
-  REGIONS,
   REPORT_STATUSES,
   REPORT_TARGET_TYPES,
   TRIAL_GENDERS,
   TRIAL_STATUSES,
   VERIFICATION_STATUSES,
 } from "./constants";
+import { isValidIndianRegion } from "./india-locations";
+import { isValidNationality } from "./nationalities";
+
+const indianRegionSchema = z
+  .string()
+  .trim()
+  .refine(isValidIndianRegion, "Please select a valid Indian state and district");
 
 const optionalUrl = z
   .string()
@@ -24,13 +30,28 @@ const optionalUrl = z
     "Must be a valid http(s) URL"
   );
 
+const optionalAvatarOrCrestUrl = z
+  .string()
+  .trim()
+  .optional()
+  .nullable()
+  .transform((v) => (v === "" ? null : v ?? null))
+  .refine(
+    (v) =>
+      v === null ||
+      /^https?:\/\/.+/i.test(v) ||
+      v.startsWith("/api/uploads/") ||
+      v.startsWith("data:image/svg+xml;"),
+    "Must be a valid image URL"
+  );
+
 const baseOnboardingFields = {
   role: z.enum(["PLAYER", "GUARDIAN", "CLUB_ADMIN"]),
   dateOfBirth: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
     message: "Valid date of birth required",
   }),
   displayName: z.string().trim().min(2, "Name must be at least 2 characters").max(60),
-  region: z.enum(REGIONS).optional(),
+  region: indianRegionSchema.optional(),
   footballCategory: z.enum(FOOTBALL_CATEGORIES).optional(),
   primaryPosition: z.enum(POSITION_CODES as [string, ...string[]]).optional(),
   clubName: z.string().trim().min(2).max(80).optional(),
@@ -60,8 +81,17 @@ export const demoLoginSchema = z.object({
 
 export const updatePlayerProfileSchema = z.object({
   displayName: z.string().trim().min(2).max(60),
-  region: z.enum(REGIONS),
-  nationality: z.string().trim().max(50).optional().nullable(),
+  region: indianRegionSchema,
+  nationality: z
+    .string()
+    .trim()
+    .optional()
+    .nullable()
+    .transform((v) => (v === "" ? null : v ?? null))
+    .refine(
+      (v) => v === null || isValidNationality(v),
+      "Please select a valid nationality"
+    ),
   footballCategory: z.enum(FOOTBALL_CATEGORIES),
   primaryPosition: z.enum(POSITION_CODES as [string, ...string[]]),
   secondaryPosition: z
@@ -73,7 +103,7 @@ export const updatePlayerProfileSchema = z.object({
   weightKg: z.number().int().min(35).max(150).optional().nullable(),
   availability: z.enum(AVAILABILITY_OPTIONS),
   bio: z.string().trim().max(500).optional().nullable(),
-  avatarUrl: optionalUrl,
+  avatarUrl: optionalAvatarOrCrestUrl,
 });
 
 export const careerEntrySchema = z.object({
@@ -96,13 +126,13 @@ export const achievementSchema = z.object({
 
 export const updateClubSchema = z.object({
   name: z.string().trim().min(2).max(80),
-  region: z.enum(REGIONS),
+  region: indianRegionSchema,
   location: z.string().trim().min(2).max(80),
   league: z.string().trim().min(2).max(80),
   competitionLevel: z.string().trim().min(2).max(60),
   foundedYear: z.number().int().min(1850).max(2027).optional().nullable(),
   description: z.string().trim().min(10).max(1000),
-  crestUrl: optionalUrl,
+  crestUrl: optionalAvatarOrCrestUrl,
 });
 
 export const squadSchema = z.object({
@@ -129,7 +159,7 @@ export const trialWriteSchema = z.object({
   ageGroupLabel: z.string().trim().min(2).max(40),
   genderCategory: z.enum(TRIAL_GENDERS),
   competitionLevel: z.string().trim().min(2).max(60),
-  region: z.enum(REGIONS),
+  region: indianRegionSchema,
   trialDate: z.string().refine((v) => !Number.isNaN(Date.parse(v)), "Valid trial date required"),
   trialTime: z.string().trim().min(2).max(30),
   venue: z.string().trim().min(3).max(120),

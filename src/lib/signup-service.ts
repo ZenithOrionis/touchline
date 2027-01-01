@@ -3,7 +3,7 @@ import { prisma } from "./db";
 import { hashPassword, setSessionCookie } from "./auth";
 import { calculateAge, isMinor, isUnder13 } from "./age";
 import { generateAvatarDataUri, generateCrestDataUri } from "./svg";
-import { REGIONS } from "./constants";
+import { DEFAULT_REGION } from "./india-locations";
 
 function slugify(input: string): string {
   return input
@@ -19,7 +19,7 @@ export interface CreateAccountInput {
   role: "PLAYER" | "GUARDIAN" | "CLUB_ADMIN";
   dateOfBirth: string;
   displayName: string;
-  region?: (typeof REGIONS)[number];
+  region?: string;
   footballCategory?: "MENS" | "WOMENS";
   primaryPosition?: string;
   clubName?: string;
@@ -104,7 +104,7 @@ export async function createTouchlineAccount(
           userId: user.id,
           displayName: data.displayName,
           avatarUrl: generateAvatarDataUri(data.displayName),
-          region: data.region ?? REGIONS[0],
+          region: data.region ?? DEFAULT_REGION,
           footballCategory: data.footballCategory ?? "MENS",
           primaryPosition: data.primaryPosition ?? "CM",
           preferredFoot: "RIGHT",
@@ -126,8 +126,8 @@ export async function createTouchlineAccount(
           slug,
           name: clubName,
           crestUrl: generateCrestDataUri(clubName),
-          region: data.region ?? REGIONS[0],
-          location: data.clubLocation || (data.region ?? REGIONS[0]),
+          region: data.region ?? DEFAULT_REGION,
+          location: data.clubLocation || (data.region ?? DEFAULT_REGION),
           league: data.clubLeague || "Regional Amateur League",
           competitionLevel: data.clubLevel || "Regional Amateur",
           description:
