@@ -10,6 +10,7 @@ import { RegionFilterSelects } from "@/components/shared/RegionSelector";
 import { COMPETITION_LEVELS, POSITIONS } from "@/lib/constants";
 import { matchesRegionFilter, parseRegion } from "@/lib/india-locations";
 import { formatDateShort } from "@/lib/utils";
+import { parseOptionalDateParam } from "@/lib/http";
 
 export const dynamic = "force-dynamic";
 
@@ -30,13 +31,34 @@ export default async function TrialsListPage({
   const user = await getCurrentUser();
   const activeState = filters.state || (filters.region ? parseRegion(filters.region).state : "");
   const activeDistrict = filters.district ?? "";
+  const validDateFrom = parseOptionalDateParam(filters.dateFrom);
+  const regionToken = activeDistrict || (activeState ? activeState.split(" (")[0] : "");
+
+  const ageGroupWhere =
+    filters.ageGroup === "U16"
+      ? { ageMin: { lte: 15 }, ageMax: { gte: 15 } }
+      : filters.ageGroup === "U18"
+        ? { ageMin: { lte: 17 }, ageMax: { gte: 16 } }
+        : filters.ageGroup === "Senior (18+)"
+          ? { ageMax: { gte: 18 } }
+          : {};
 
   const trials = await prisma.trial.findMany({
     where: {
       status: "OPEN",
       club: { verificationStatus: "VERIFIED" },
       ...(filters.level ? { competitionLevel: filters.level } : {}),
-      ...(filters.dateFrom ? { trialDate: { gte: new Date(filters.dateFrom) } } : {}),
+      ...(validDateFrom ? { trialDate: { gte: validDateFrom } } : {}),
+      ...(regionToken ? { region: { contains: regionToken } } : {}),
+      ...(filters.position
+        ? {
+            OR: [
+              { positionsWanted: { contains: filters.position } },
+              { positionsWanted: { contains: "ANY" } },
+            ],
+          }
+        : {}),
+      ...ageGroupWhere,
     },
     include: {
       club: { select: { name: true, slug: true, crestUrl: true } },
@@ -44,6 +66,7 @@ export default async function TrialsListPage({
       _count: { select: { applications: true } },
     },
     orderBy: { trialDate: "asc" },
+    take: 100,
   });
 
   // Position, region, & ageGroup filter refinement

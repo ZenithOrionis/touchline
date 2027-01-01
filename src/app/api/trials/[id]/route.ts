@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canCreateOrEditTrial } from "@/lib/permissions";
 import { trialWriteSchema } from "@/lib/validation";
+import { parseJsonBody } from "@/lib/http";
 
 export async function PATCH(
   request: Request,
@@ -16,8 +17,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Trial not found" }, { status: 404 });
     }
 
-    const body = await request.json();
-    const parsed = trialWriteSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = trialWriteSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid trial data" },
@@ -38,10 +41,25 @@ export async function PATCH(
       );
     }
 
+    let validSquadId: string | null = null;
+    if (data.squadId) {
+      const squad = await prisma.squad.findFirst({
+        where: { id: data.squadId, clubId: existing.clubId },
+        select: { id: true },
+      });
+      if (!squad) {
+        return NextResponse.json(
+          { error: "Selected squad does not belong to this club" },
+          { status: 403 }
+        );
+      }
+      validSquadId = squad.id;
+    }
+
     const updated = await prisma.trial.update({
       where: { id },
       data: {
-        squadId: data.squadId || null,
+        squadId: validSquadId,
         title: data.title,
         positionsWanted: data.positionsWanted.join(","),
         ageMin: data.ageMin,

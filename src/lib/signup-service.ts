@@ -4,6 +4,12 @@ import { hashPassword } from "./auth";
 import { calculateAge, isMinor, isUnder13 } from "./age";
 import { generateAvatarDataUri, generateCrestDataUri } from "./svg";
 import { DEFAULT_REGION } from "./india-locations";
+import { isPrismaUniqueConstraintError } from "./http";
+
+/** Generate a 40-bit random guardian invite code (e.g., TL9F3C1A0B24). */
+export function generateGuardianInviteCode(): string {
+  return `TL${crypto.randomBytes(5).toString("hex").toUpperCase()}`;
+}
 
 function slugify(input: string): string {
   return input
@@ -96,9 +102,7 @@ export async function createTouchlineAccount(
     });
 
     if (data.role === "PLAYER") {
-      const inviteCode = minor
-        ? `TL${crypto.randomBytes(3).toString("hex").toUpperCase()}`
-        : null;
+      const inviteCode = minor ? generateGuardianInviteCode() : null;
 
       await tx.playerProfile.create({
         data: {
@@ -157,7 +161,20 @@ export async function createTouchlineAccount(
     }
 
     return user;
+  }).catch((err: unknown) => {
+    if (isPrismaUniqueConstraintError(err)) {
+      return null;
+    }
+    throw err;
   });
+
+  if (!created) {
+    return {
+      ok: false,
+      status: 409,
+      error: "An account with this email already exists.",
+    };
+  }
 
   return {
     ok: true,

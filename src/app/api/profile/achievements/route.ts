@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { achievementSchema } from "@/lib/validation";
+import { parseJsonBody } from "@/lib/http";
 
 export async function POST(request: Request) {
   try {
@@ -15,8 +16,10 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: "Player profile required" }, { status: 403 });
     }
 
-    const body = await request.json();
-    const parsed = achievementSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = achievementSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid achievement" },

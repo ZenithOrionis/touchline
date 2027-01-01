@@ -25,8 +25,14 @@ export function generateAvatarDataUri(name: string): string {
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }
 
+function safeHexColor(hex: string, fallback: string): string {
+  return /^#[0-9A-Fa-f]{6}$/.test(hex) ? hex : fallback;
+}
+
 export function generateCrestDataUri(clubName: string, primaryHex = "#0B2B1E", accentHex = "#B6F500"): string {
   const initials = initialsFromName(clubName);
-  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><path d="M18 16 H102 V64 C102 90 60 108 60 108 C60 108 18 90 18 64 Z" fill="${primaryHex}" stroke="${accentHex}" stroke-width="5"/><path d="M60 22 V100" stroke="${accentHex}" stroke-opacity="0.25" stroke-width="3"/><text x="60" y="68" text-anchor="middle" font-family="Arial Narrow, sans-serif" font-weight="800" font-size="34" fill="#F7F7F4">${initials}</text></svg>`;
+  const safePrimary = safeHexColor(primaryHex, "#0B2B1E");
+  const safeAccent = safeHexColor(accentHex, "#B6F500");
+  const svg = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 120 120"><path d="M18 16 H102 V64 C102 90 60 108 60 108 C60 108 18 90 18 64 Z" fill="${safePrimary}" stroke="${safeAccent}" stroke-width="5"/><path d="M60 22 V100" stroke="${safeAccent}" stroke-opacity="0.25" stroke-width="3"/><text x="60" y="68" text-anchor="middle" font-family="Arial Narrow, sans-serif" font-weight="800" font-size="34" fill="#F7F7F4">${initials}</text></svg>`;
   return `data:image/svg+xml;utf8,${encodeURIComponent(svg)}`;
 }

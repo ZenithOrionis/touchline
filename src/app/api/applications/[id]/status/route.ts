@@ -2,11 +2,13 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canManageClubApplicants, requireAuthenticated } from "@/lib/permissions";
+import { checkTrialCapacityAvailable } from "@/lib/eligibility";
 import { canTransitionApplicationStatus } from "@/lib/eligibility";
 import { updateApplicationStatusSchema } from "@/lib/validation";
 import { APPLICATION_STATUS_LABELS, type ApplicationStatus } from "@/lib/constants";
 import { isMinor } from "@/lib/age";
-import { createNotification } from "@/lib/notifications";
+import { createNotificationsBulk } from "@/lib/notifications";
+import { parseJsonBody } from "@/lib/http";
 
 export async function PATCH(
   request: Request,
@@ -47,8 +49,10 @@ export async function PATCH(
       return NextResponse.json({ error: "Application not found" }, { status: 404 });
     }
 
-    const body = await request.json();
-    const parsed = updateApplicationStatusSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = updateApplicationStatusSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid status update" },
@@ -89,7 +93,22 @@ export async function PATCH(
     const minorPlayer = isMinor(application.playerProfile.user.dateOfBirth);
     const hasMessage = Boolean(parsed.data.message && parsed.data.message.trim().length > 0);
 
-    await prisma.$transaction(async (tx) => {
+    const txOutcome = await prisma.$transaction(async (tx) => {
+      if (nextStatus === "ACCEPTED" && application.status !== "ACCEPTED") {
+        // Serialize concurrent acceptance against trial capacity
+        await tx.$executeRaw`SELECT "id" FROM "Trial" WHERE "id" = ${application.trialId} FOR UPDATE`;
+        const acceptedCount = await tx.application.count({
+          where: { trialId: application.trialId, status: "ACCEPTED" },
+        });
+        if (!checkTrialCapacityAvailable(acceptedCount, application.trial.placesCount)) {
+          return {
+            ok: false as const,
+            status: 409,
+            error: "All places for this trial are already filled.",
+          };
+        }
+      }
+
       await tx.application.update({
         where: { id: application.id },
         data: { status: nextStatus },
@@ -108,46 +127,52 @@ export async function PATCH(
           sentToGuardian: actorRole === "CLUB_ADMIN" && minorPlayer && hasMessage,
         },
       });
+      return { ok: true as const };
     });
+
+    if (!txOutcome.ok) {
+      return NextResponse.json(
+        { error: txOutcome.error },
+        { status: txOutcome.status }
+      );
+    }
 
     if (actorRole === "CLUB_ADMIN") {
       const statusLabel = APPLICATION_STATUS_LABELS[nextStatus];
-      // Status change notification to player
-      await createNotification({
-        userId: application.playerProfile.userId,
-        type: "APPLICATION_STATUS",
-        title: `Application ${statusLabel}`,
-        body: `${application.trial.club.name} updated your application for ${application.trial.title} to ${statusLabel}.`,
-        linkUrl: "/applications",
-      });
+      const notifications = [
+        {
+          userId: application.playerProfile.userId,
+          type: "APPLICATION_STATUS",
+          title: `Application ${statusLabel}`,
+          body: `${application.trial.club.name} updated your application for ${application.trial.title} to ${statusLabel}.`,
+          linkUrl: "/applications",
+        },
+      ];
 
       // Safeguarding: if minor, also notify guardian (especially for any club message)
       if (minorPlayer) {
-        await Promise.all(
-          application.playerProfile.user.playerLinks.map((g) =>
-            createNotification({
-              userId: g.guardianUserId,
-              type: hasMessage ? "CLUB_MESSAGE" : "APPLICATION_STATUS",
-              title: `${application.trial.club.name} update for ${application.playerProfile.displayName}`,
-              body: hasMessage
-                ? `${application.trial.club.name} (${statusLabel}): ${parsed.data.message}`
-                : `Status changed to ${statusLabel} for ${application.trial.title}.`,
-              linkUrl: "/guardian",
-            })
-          )
-        );
+        for (const g of application.playerProfile.user.playerLinks) {
+          notifications.push({
+            userId: g.guardianUserId,
+            type: hasMessage ? "CLUB_MESSAGE" : "APPLICATION_STATUS",
+            title: `${application.trial.club.name} update for ${application.playerProfile.displayName}`,
+            body: hasMessage
+              ? `${application.trial.club.name} (${statusLabel}): ${parsed.data.message}`
+              : `Status changed to ${statusLabel} for ${application.trial.title}.`,
+            linkUrl: "/guardian",
+          });
+        }
       }
+      await createNotificationsBulk(notifications);
     } else {
-      await Promise.all(
-        application.trial.club.memberships.map((m) =>
-          createNotification({
-            userId: m.userId,
-            type: "APPLICATION_STATUS",
-            title: `Applicant ${APPLICATION_STATUS_LABELS[nextStatus]}`,
-            body: `${application.playerProfile.displayName} updated their status to ${APPLICATION_STATUS_LABELS[nextStatus]} for ${application.trial.title}.`,
-            linkUrl: `/club/applicants?trialId=${application.trialId}`,
-          })
-        )
+      await createNotificationsBulk(
+        application.trial.club.memberships.map((m) => ({
+          userId: m.userId,
+          type: "APPLICATION_STATUS",
+          title: `Applicant ${APPLICATION_STATUS_LABELS[nextStatus]}`,
+          body: `${application.playerProfile.displayName} updated their status to ${APPLICATION_STATUS_LABELS[nextStatus]} for ${application.trial.title}.`,
+          linkUrl: `/club/applicants?trialId=${application.trialId}`,
+        }))
       );
     }
 

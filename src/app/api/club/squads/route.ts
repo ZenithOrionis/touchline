@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { squadSchema } from "@/lib/validation";
+import { parseJsonBody } from "@/lib/http";
 
 export async function POST(request: Request) {
   try {
@@ -16,8 +17,10 @@ export async function POST(request: Request) {
     }
 
     const clubId = user.clubs[0]!.clubId;
-    const body = await request.json();
-    const parsed = squadSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = squadSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid squad" },

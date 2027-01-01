@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canAccessDirectMessages, canMessageFriend } from "@/lib/permissions";
 import { sendDirectMessageSchema } from "@/lib/validation";
+import { getClientIp, parseJsonBody } from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   computeMutualFromFollows,
   DM_MESSAGE_INCLUDE,
@@ -52,9 +54,8 @@ export async function POST(
   context: { params: Promise<{ userId: string }> }
 ) {
   try {
-    const [user, body, params] = await Promise.all([
+    const [user, params] = await Promise.all([
       getCurrentUser(),
-      request.json(),
       context.params,
     ]);
     const auth = canAccessDirectMessages(user);
@@ -62,7 +63,23 @@ export async function POST(
       return NextResponse.json({ error: auth.reason }, { status: auth.status });
     }
 
-    const parsed = sendDirectMessageSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const rate = await consumeRateLimit({
+      key: `dm:send:${user.id}:${ip}`,
+      limit: 60,
+      windowMs: 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(
+        rate.retryAfterSeconds,
+        "Messaging rate limit reached temporarily. Please wait a moment."
+      );
+    }
+
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = sendDirectMessageSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid message" },
@@ -79,7 +96,8 @@ export async function POST(
         select: {
           id: true,
           suspended: true,
-          playerProfile: { select: { id: true } },
+          dateOfBirth: true,
+          playerProfile: { select: { id: true, consentStatus: true } },
           clubMemberships: { select: { clubId: true } },
         },
       }),
@@ -118,7 +136,12 @@ export async function POST(
 
     const perm = canMessageFriend(
       user,
-      { id: peer.id, suspended: peer.suspended },
+      {
+        id: peer.id,
+        suspended: peer.suspended,
+        dateOfBirth: peer.dateOfBirth,
+        consentStatus: peer.playerProfile?.consentStatus ?? null,
+      },
       mutual
     );
     if (!perm.allowed) {

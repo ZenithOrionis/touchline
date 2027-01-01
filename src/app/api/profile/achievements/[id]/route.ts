@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
+import { cleanupOrphanedUpload } from "@/lib/upload-cleanup";
 
 export async function DELETE(
   _request: Request,
@@ -24,6 +25,7 @@ export async function DELETE(
     }
 
     await prisma.achievement.delete({ where: { id } });
+    await cleanupOrphanedUpload(item.imageUrl);
     return NextResponse.json({ ok: true });
   } catch (err) {
     console.error("Achievement delete error:", err);

@@ -8,30 +8,37 @@ import {
   fetchFeedPostsForUser,
   serializeFeedPost,
 } from "@/lib/feed-posts";
+import { getClientIp, parseJsonBody } from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function GET() {
-  const user = await getCurrentUser();
-  const auth = requireAuthenticated(user);
-  if (!auth.allowed || !user) {
-    return NextResponse.json({ error: auth.reason }, { status: auth.status });
+  try {
+    const user = await getCurrentUser();
+    const auth = requireAuthenticated(user);
+    if (!auth.allowed || !user) {
+      return NextResponse.json({ error: auth.reason }, { status: auth.status });
+    }
+
+    const [follows, posts] = await Promise.all([
+      prisma.follow.findMany({
+        where: { followerUserId: user.id },
+        select: { clubId: true, playerProfileId: true },
+      }),
+      fetchFeedPostsForUser(user),
+    ]);
+    const followedClubIds = follows.map((f) => f.clubId).filter((x): x is string => Boolean(x));
+    const followedPlayerIds = follows
+      .map((f) => f.playerProfileId)
+      .filter((x): x is string => Boolean(x));
+
+    return NextResponse.json(
+      { posts, followedClubIds, followedPlayerIds },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    console.error("Load feed error:", err);
+    return NextResponse.json({ error: "Failed to load feed" }, { status: 500 });
   }
-
-  const [follows, posts] = await Promise.all([
-    prisma.follow.findMany({
-      where: { followerUserId: user.id },
-      select: { clubId: true, playerProfileId: true },
-    }),
-    fetchFeedPostsForUser(user),
-  ]);
-  const followedClubIds = follows.map((f) => f.clubId).filter((x): x is string => Boolean(x));
-  const followedPlayerIds = follows
-    .map((f) => f.playerProfileId)
-    .filter((x): x is string => Boolean(x));
-
-  return NextResponse.json(
-    { posts, followedClubIds, followedPlayerIds },
-    { headers: { "Cache-Control": "no-store" } }
-  );
 }
 
 export async function POST(request: Request) {
@@ -42,8 +49,23 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: perm.reason }, { status: perm.status });
     }
 
-    const body = await request.json();
-    const parsed = createPostSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const rate = await consumeRateLimit({
+      key: `posts:create:${user.id}:${ip}`,
+      limit: 20,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(
+        rate.retryAfterSeconds,
+        "Post limit reached temporarily. Please try again later."
+      );
+    }
+
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = createPostSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid post" },

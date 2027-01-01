@@ -19,6 +19,44 @@ const indianRegionSchema = z
   .trim()
   .refine(isValidIndianRegion, "Please select a valid Indian state and district");
 
+function isSafeHttpOrUploadUrl(v: string): boolean {
+  return (
+    v.startsWith("/api/uploads/") ||
+    /^https:\/\/.+/i.test(v) ||
+    /^http:\/\/(localhost|127\.0\.0\.1)(:\d+)?(\/|$)/i.test(v)
+  );
+}
+
+function isSafeSvgDataUri(v: string): boolean {
+  if (!v.startsWith("data:image/svg+xml;utf8,")) {
+    return false;
+  }
+  if (v.length > 8192) {
+    return false;
+  }
+  let decoded: string;
+  try {
+    decoded = decodeURIComponent(v.slice("data:image/svg+xml;utf8,".length));
+  } catch {
+    return false;
+  }
+  const normalized = decoded.trim();
+  if (!normalized.startsWith("<svg ") || !normalized.endsWith("</svg>")) {
+    return false;
+  }
+  const forbiddenPattern =
+    /<\s*(script|foreignObject|iframe|object|embed|style|animate|set)\b|\bon[a-z]+\s*=|javascript:|(?:xlink:)?href\s*=/i;
+  return !forbiddenPattern.test(normalized);
+}
+
+function isReasonableDateOfBirth(val: string): boolean {
+  const parsed = Date.parse(val);
+  if (Number.isNaN(parsed)) return false;
+  const dob = new Date(parsed);
+  const year = dob.getUTCFullYear();
+  return year >= 1920 && dob.getTime() <= Date.now();
+}
+
 const optionalUrl = z
   .string()
   .trim()
@@ -26,8 +64,8 @@ const optionalUrl = z
   .nullable()
   .transform((v) => (v === "" ? null : v ?? null))
   .refine(
-    (v) => v === null || /^https?:\/\/.+/i.test(v) || v.startsWith("/api/uploads/"),
-    "Must be a valid http(s) URL"
+    (v) => v === null || isSafeHttpOrUploadUrl(v),
+    "Must be a valid https:// URL or uploaded image path"
   );
 
 const optionalAvatarOrCrestUrl = z
@@ -37,18 +75,14 @@ const optionalAvatarOrCrestUrl = z
   .nullable()
   .transform((v) => (v === "" ? null : v ?? null))
   .refine(
-    (v) =>
-      v === null ||
-      /^https?:\/\/.+/i.test(v) ||
-      v.startsWith("/api/uploads/") ||
-      v.startsWith("data:image/svg+xml;"),
+    (v) => v === null || isSafeHttpOrUploadUrl(v) || isSafeSvgDataUri(v),
     "Must be a valid image URL"
   );
 
 const baseOnboardingFields = {
   role: z.enum(["PLAYER", "GUARDIAN", "CLUB_ADMIN"]),
-  dateOfBirth: z.string().refine((val) => !Number.isNaN(Date.parse(val)), {
-    message: "Valid date of birth required",
+  dateOfBirth: z.string().refine(isReasonableDateOfBirth, {
+    message: "Valid date of birth between 1920 and today required",
   }),
   displayName: z.string().trim().min(2, "Name must be at least 2 characters").max(60),
   region: indianRegionSchema.optional(),
@@ -64,7 +98,10 @@ const baseOnboardingFields = {
 
 export const signupSchema = z.object({
   email: z.string().trim().email("Valid email required").toLowerCase(),
-  password: z.string().min(8, "Password must be at least 8 characters"),
+  password: z
+    .string()
+    .min(8, "Password must be at least 8 characters")
+    .max(128, "Password must be 128 characters or fewer"),
   ...baseOnboardingFields,
 });
 
@@ -72,7 +109,10 @@ export const googleOnboardingSchema = z.object(baseOnboardingFields);
 
 export const loginSchema = z.object({
   email: z.string().trim().email().toLowerCase(),
-  password: z.string().min(1, "Password is required"),
+  password: z
+    .string()
+    .min(1, "Password is required")
+    .max(128, "Password must be 128 characters or fewer"),
 });
 
 export const updatePlayerProfileSchema = z.object({

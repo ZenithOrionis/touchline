@@ -5,6 +5,8 @@ import { requireAuthenticated } from "@/lib/permissions";
 import { guardianLinkSchema } from "@/lib/validation";
 import { isMinor } from "@/lib/age";
 import { createNotification } from "@/lib/notifications";
+import { getClientIp, parseJsonBody } from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
@@ -20,8 +22,23 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const parsed = guardianLinkSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const rate = await consumeRateLimit({
+      key: `guardian:link:${user.id}:${ip}`,
+      limit: 5,
+      windowMs: 15 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(
+        rate.retryAfterSeconds,
+        "Too many invite code attempts. Please wait 15 minutes before trying again."
+      );
+    }
+
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = guardianLinkSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid invite code" },
@@ -52,7 +69,7 @@ export async function POST(request: Request) {
       create: {
         guardianUserId: user.id,
         playerUserId: playerProfile.userId,
-        status: playerProfile.consentStatus === "APPROVED" ? "APPROVED" : "PENDING",
+        status: "PENDING",
       },
     });
 

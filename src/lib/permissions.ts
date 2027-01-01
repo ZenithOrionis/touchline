@@ -156,17 +156,25 @@ export function canFollowPlayer(
     return { allowed: false, status: 403, reason: "You cannot follow yourself" };
   }
 
-  if (
-    isMinor(target.dateOfBirth) &&
-    target.consentStatus &&
-    target.consentStatus !== "APPROVED" &&
-    !target.followsViewer
-  ) {
-    return {
-      allowed: false,
-      status: 403,
-      reason: "Player profile is not available to follow yet",
-    };
+  if (isMinor(target.dateOfBirth)) {
+    if (target.consentStatus === "WITHDRAWN") {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Player profile is hidden because guardian consent was withdrawn",
+      };
+    }
+    if (
+      target.consentStatus &&
+      target.consentStatus !== "APPROVED" &&
+      !target.followsViewer
+    ) {
+      return {
+        allowed: false,
+        status: 403,
+        reason: "Player profile is not available to follow yet",
+      };
+    }
   }
 
   return { allowed: true, status: 200 };
@@ -242,17 +250,42 @@ export function canAccessDirectMessages(user: SessionUser | null): PermissionRes
   return requireAuthenticated(user);
 }
 
-/** Mutual friends (both follow each other) may message each other. */
+/** Mutual friends (both follow each other) may message each other, unless minor consent is WITHDRAWN. */
 export function canMessageFriend(
   sender: SessionUser | null,
-  recipient: { id: string; suspended: boolean; dateOfBirth?: Date },
+  recipient: {
+    id: string;
+    suspended: boolean;
+    dateOfBirth?: Date;
+    consentStatus?: string | null;
+  },
   areMutualFriends: boolean
 ): PermissionResult {
   const senderPerm = canAccessDirectMessages(sender);
   if (!senderPerm.allowed || !sender) return senderPerm;
 
+  if (isMinor(sender.dateOfBirth) && sender.consentStatus === "WITHDRAWN") {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Direct messaging is disabled while guardian consent is withdrawn",
+    };
+  }
+
   if (recipient.suspended) {
     return { allowed: false, status: 403, reason: "Recipient account is suspended" };
+  }
+
+  if (
+    recipient.dateOfBirth &&
+    isMinor(recipient.dateOfBirth) &&
+    recipient.consentStatus === "WITHDRAWN"
+  ) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Recipient direct messaging is unavailable",
+    };
   }
 
   if (sender.id === recipient.id) {

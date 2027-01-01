@@ -2,6 +2,7 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
+import { isPrismaUniqueConstraintError } from "@/lib/http";
 
 export async function POST(
   _request: Request,
@@ -34,13 +35,21 @@ export async function POST(
     if (existing) {
       await prisma.follow.delete({ where: { id: existing.id } });
     } else {
-      await prisma.follow.create({
-        data: {
-          followerUserId: user.id,
-          clubId: club.id,
-        },
-      });
-      following = true;
+      try {
+        await prisma.follow.create({
+          data: {
+            followerUserId: user.id,
+            clubId: club.id,
+          },
+        });
+        following = true;
+      } catch (err) {
+        if (isPrismaUniqueConstraintError(err)) {
+          following = true;
+        } else {
+          throw err;
+        }
+      }
     }
 
     const followerCount = await prisma.follow.count({

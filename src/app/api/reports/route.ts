@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { createReportSchema } from "@/lib/validation";
+import { getClientIp, parseJsonBody } from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
@@ -12,8 +14,20 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: auth.reason }, { status: auth.status });
     }
 
-    const body = await request.json();
-    const parsed = createReportSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const rate = await consumeRateLimit({
+      key: `reports:create:${user.id}:${ip}`,
+      limit: 15,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = createReportSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid report" },

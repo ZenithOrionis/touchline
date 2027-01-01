@@ -10,18 +10,10 @@ import {
   SESSION_COOKIE_NAME,
 } from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
-
-function safeOrigin(request: NextRequest): string {
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const forwardedProto = request.headers.get("x-forwarded-proto") || "https";
-  if (forwardedHost && process.env.NODE_ENV !== "development") {
-    return `${forwardedProto}://${forwardedHost}`;
-  }
-  return request.nextUrl.origin;
-}
+import { resolveSafeOAuthOrigin } from "@/lib/http";
 
 export async function GET(request: NextRequest) {
-  const origin = safeOrigin(request);
+  const origin = resolveSafeOAuthOrigin(request);
   const secureCookie = isHttpsRequest(request);
   const code = request.nextUrl.searchParams.get("code");
   const oauthError =
@@ -84,6 +76,12 @@ export async function GET(request: NextRequest) {
       );
     }
 
+    const updatedExisting = await prisma.user.update({
+      where: { id: existing.id },
+      data: { sessionVersion: { increment: 1 } },
+      select: { sessionVersion: true },
+    });
+
     const destination =
       existing.role === "GUARDIAN"
         ? `${origin}/guardian`
@@ -96,7 +94,7 @@ export async function GET(request: NextRequest) {
     const response = NextResponse.redirect(destination);
     response.cookies.set(
       SESSION_COOKIE_NAME,
-      createSessionToken(existing.id, existing.sessionVersion),
+      createSessionToken(existing.id, updatedExisting.sessionVersion),
       buildSessionCookieOptions(secureCookie)
     );
     return response;

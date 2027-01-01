@@ -2,6 +2,7 @@ import crypto from "node:crypto";
 import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
 import type { SessionUser } from "./auth";
+import { isMinor } from "./age";
 import { resolvePublicAuthorIdentity } from "./feed-posts";
 
 export interface FriendConversationSummary {
@@ -227,12 +228,14 @@ export function computeMutualFromFollows(
 interface RawPeerRow {
   id: string;
   role: string;
+  dateOfBirth: Date | string;
   suspended: boolean;
   playerProfileId: string | null;
   displayName: string | null;
   primaryPosition: string | null;
   playerRegion: string | null;
   avatarUrl: string | null;
+  consentStatus: string | null;
   clubIds: string[] | string;
   firstClubName: string | null;
   firstClubSlug: string | null;
@@ -307,12 +310,14 @@ export async function loadThreadWithPeerFast(
       SELECT
         u."id",
         u."role",
+        u."dateOfBirth",
         u."suspended",
         pp."id" AS "playerProfileId",
         pp."displayName" AS "displayName",
         pp."primaryPosition" AS "primaryPosition",
         pp."region" AS "playerRegion",
         pp."avatarUrl" AS "avatarUrl",
+        pp."consentStatus" AS "consentStatus",
         COALESCE(
           (
             SELECT json_agg(cm."clubId")
@@ -457,10 +462,20 @@ export async function loadThreadWithPeerFast(
       : [],
   });
 
+  const peerDob =
+    peer.dateOfBirth instanceof Date
+      ? peer.dateOfBirth
+      : new Date(peer.dateOfBirth);
+  const viewerWithdrawnMinor =
+    isMinor(viewer.dateOfBirth) && viewer.consentStatus === "WITHDRAWN";
+  const peerWithdrawnMinor =
+    isMinor(peerDob) && peer.consentStatus === "WITHDRAWN";
+  const canSend = mutual && !viewerWithdrawnMinor && !peerWithdrawnMinor;
+
   return {
     status: 200 as const,
     conversationId,
-    canSend: mutual,
+    canSend,
     clearedUnreadCount: unreadIds.length,
     friend: {
       userId: peer.id,

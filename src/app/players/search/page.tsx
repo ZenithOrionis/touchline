@@ -4,7 +4,7 @@ import { MapPin, ShieldAlert, ShieldCheck } from "lucide-react";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canSearchPlayers } from "@/lib/permissions";
-import { getAgeGroupLabel, isMinor } from "@/lib/age";
+import { getAgeGroupLabel, getDobBoundsForAgeGroup, isMinor } from "@/lib/age";
 import { serializeSafePlayerProfile } from "@/lib/safeguarding";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
@@ -61,12 +61,20 @@ export default async function PlayerSearchPage({
   const filters = await searchParams;
   const activeState = filters.state || (filters.region ? parseRegion(filters.region).state : "");
   const activeDistrict = filters.district ?? "";
+  const now = new Date();
+  const dobBounds = filters.ageGroup ? getDobBoundsForAgeGroup(filters.ageGroup, now) : null;
+  const regionToken = activeDistrict || (activeState ? activeState.split(" (")[0] : "");
 
   const profiles = await prisma.playerProfile.findMany({
     where: {
-      user: { suspended: false },
+      user: {
+        suspended: false,
+        ...(dobBounds ? { dateOfBirth: dobBounds } : {}),
+      },
+      consentStatus: { in: ["NOT_REQUIRED", "APPROVED"] },
       ...(filters.foot ? { preferredFoot: filters.foot } : {}),
       ...(filters.availability ? { availability: filters.availability } : {}),
+      ...(regionToken ? { region: { contains: regionToken } } : {}),
       ...(filters.position
         ? {
             OR: [
@@ -82,9 +90,9 @@ export default async function PlayerSearchPage({
       },
     },
     orderBy: { displayName: "asc" },
+    take: 100,
   });
 
-  const now = new Date();
   const safePlayers = profiles
     .filter((p) => {
       if (!matchesRegionFilter(p.region, activeState, activeDistrict)) {

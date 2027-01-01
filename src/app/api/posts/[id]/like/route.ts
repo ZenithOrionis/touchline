@@ -3,6 +3,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { loadVisibleFeedPost } from "@/lib/feed-posts";
+import { isPrismaUniqueConstraintError } from "@/lib/http";
 
 export async function POST(
   _request: Request,
@@ -30,8 +31,16 @@ export async function POST(
     if (existing) {
       await prisma.postLike.delete({ where: { id: existing.id } });
     } else {
-      await prisma.postLike.create({ data: { postId, userId: user.id } });
-      liked = true;
+      try {
+        await prisma.postLike.create({ data: { postId, userId: user.id } });
+        liked = true;
+      } catch (err) {
+        if (isPrismaUniqueConstraintError(err)) {
+          liked = true;
+        } else {
+          throw err;
+        }
+      }
     }
 
     const likeCount = await prisma.postLike.count({ where: { postId } });

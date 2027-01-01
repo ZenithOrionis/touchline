@@ -3,6 +3,8 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { updateClubSchema } from "@/lib/validation";
+import { parseJsonBody } from "@/lib/http";
+import { cleanupOrphanedUpload } from "@/lib/upload-cleanup";
 
 export async function PATCH(request: Request) {
   try {
@@ -16,14 +18,21 @@ export async function PATCH(request: Request) {
     }
 
     const clubId = user.clubs[0]!.clubId;
-    const body = await request.json();
-    const parsed = updateClubSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = updateClubSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid club details" },
         { status: 400 }
       );
     }
+
+    const existing = await prisma.club.findUnique({
+      where: { id: clubId },
+      select: { crestUrl: true },
+    });
 
     const updated = await prisma.club.update({
       where: { id: clubId },
@@ -38,6 +47,14 @@ export async function PATCH(request: Request) {
         ...(parsed.data.crestUrl !== undefined ? { crestUrl: parsed.data.crestUrl } : {}),
       },
     });
+
+    if (
+      parsed.data.crestUrl !== undefined &&
+      existing?.crestUrl &&
+      existing.crestUrl !== updated.crestUrl
+    ) {
+      await cleanupOrphanedUpload(existing.crestUrl);
+    }
 
     return NextResponse.json({ club: updated });
   } catch (err) {

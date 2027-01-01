@@ -17,8 +17,10 @@ export function formatDateShort(date: Date | string): string {
 
 export function initialsFromName(name: string): string {
   const parts = name.trim().split(/\s+/);
-  if (parts.length === 1) {
-    return (parts[0] ?? "TL").slice(0, 2).toUpperCase();
-  }
-  return ((parts[0]?.[0] ?? "") + (parts[parts.length - 1]?.[0] ?? "")).toUpperCase();
+  const raw =
+    parts.length === 1
+      ? (parts[0] ?? "TL").slice(0, 2)
+      : (parts[0]?.[0] ?? "") + (parts[parts.length - 1]?.[0] ?? "");
+  const clean = raw.toUpperCase().replace(/[^A-Z0-9]/g, "");
+  return clean || "TL";
 }

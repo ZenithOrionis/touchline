@@ -104,6 +104,13 @@ export function checkTrialEligibility(
   };
 }
 
+export function checkTrialCapacityAvailable(
+  acceptedCount: number,
+  placesCount: number
+): boolean {
+  return acceptedCount < placesCount;
+}
+
 const CLUB_TRANSITIONS: Record<ApplicationStatus, ApplicationStatus[]> = {
   SUBMITTED: ["SHORTLISTED", "INVITED", "REJECTED"],
   SHORTLISTED: ["INVITED", "REJECTED"],

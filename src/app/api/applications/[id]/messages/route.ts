@@ -4,7 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { canManageClubApplicants } from "@/lib/permissions";
 import { applicationMessageSchema } from "@/lib/validation";
 import { isMinor } from "@/lib/age";
-import { createNotification } from "@/lib/notifications";
+import { createNotification, createNotificationsBulk } from "@/lib/notifications";
+import { parseJsonBody } from "@/lib/http";
 
 export async function POST(
   request: Request,
@@ -44,8 +45,10 @@ export async function POST(
       return NextResponse.json({ error: perm.reason }, { status: perm.status });
     }
 
-    const body = await request.json();
-    const parsed = applicationMessageSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = applicationMessageSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Message is required" },
@@ -67,16 +70,14 @@ export async function POST(
 
     // Safeguarding: club messages about a minor go to the guardian (player reads them on timeline)
     if (minorPlayer) {
-      await Promise.all(
-        application.playerProfile.user.playerLinks.map((g) =>
-          createNotification({
-            userId: g.guardianUserId,
-            type: "CLUB_MESSAGE",
-            title: `Message from ${application.trial.club.name}`,
-            body: `Regarding ${application.playerProfile.displayName} (${application.trial.title}): ${parsed.data.message}`,
-            linkUrl: "/guardian",
-          })
-        )
+      await createNotificationsBulk(
+        application.playerProfile.user.playerLinks.map((g) => ({
+          userId: g.guardianUserId,
+          type: "CLUB_MESSAGE",
+          title: `Message from ${application.trial.club.name}`,
+          body: `Regarding ${application.playerProfile.displayName} (${application.trial.title}): ${parsed.data.message}`,
+          linkUrl: "/guardian",
+        }))
       );
     } else {
       await createNotification({

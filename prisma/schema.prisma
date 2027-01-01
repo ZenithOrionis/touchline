@@ -402,3 +402,11 @@ model DirectMessage {
   @@index([recipientId, readAt])
   @@index([senderId])
 }
+
+model RateLimitBucket {
+  key     String   @id
+  count   Int
+  resetAt DateTime
+
+  @@index([resetAt])
+}

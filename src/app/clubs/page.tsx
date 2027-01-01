@@ -18,6 +18,7 @@ export default async function ClubsDirectoryPage() {
       },
     },
     orderBy: [{ verificationStatus: "desc" }, { name: "asc" }],
+    take: 100,
   });
 
   return (

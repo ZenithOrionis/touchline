@@ -7,11 +7,28 @@ import {
 } from "@/lib/auth";
 import { signupSchema } from "@/lib/validation";
 import { createTouchlineAccount } from "@/lib/signup-service";
+import { getClientIp, parseJsonBody } from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function POST(request: Request) {
   try {
-    const body = await request.json();
-    const parsed = signupSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const limit = await consumeRateLimit({
+      key: `auth:signup:ip:${ip}`,
+      limit: 10,
+      windowMs: 60 * 60 * 1000,
+    });
+    if (!limit.allowed) {
+      return rateLimitResponse(
+        limit.retryAfterSeconds,
+        "Too many sign-up attempts from this network. Please wait before trying again."
+      );
+    }
+
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = signupSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid input" },

@@ -27,10 +27,12 @@ export default async function AdminQueuePage() {
   const [clubs, reports, users] = await Promise.all([
     prisma.club.findMany({
       orderBy: [{ verificationStatus: "asc" }, { name: "asc" }],
+      take: 100,
     }),
     prisma.report.findMany({
       include: { reporter: { select: { email: true } } },
       orderBy: [{ status: "asc" }, { createdAt: "desc" }],
+      take: 100,
     }),
     prisma.user.findMany({
       include: {
@@ -38,6 +40,7 @@ export default async function AdminQueuePage() {
         clubMemberships: { include: { club: { select: { name: true } } } },
       },
       orderBy: { createdAt: "desc" },
+      take: 100,
     }),
   ]);
 

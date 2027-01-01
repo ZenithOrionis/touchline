@@ -192,7 +192,9 @@ export function MessagesClient({
           ? (data.messages as DirectMessageDTO[])
           : [];
         const loadedCanSend =
-          typeof data.canSend === "boolean" ? data.canSend : canSend;
+          typeof data.canSend === "boolean"
+            ? data.canSend
+            : (threadCacheRef.current.get(friendUserId)?.canSend ?? true);
         const loadedConvId =
           typeof data.conversationId === "string" ? data.conversationId : null;
 

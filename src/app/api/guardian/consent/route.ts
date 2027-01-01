@@ -4,6 +4,7 @@ import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { guardianConsentSchema } from "@/lib/validation";
 import { createNotification } from "@/lib/notifications";
+import { parseJsonBody } from "@/lib/http";
 
 export async function POST(request: Request) {
   try {
@@ -19,8 +20,10 @@ export async function POST(request: Request) {
       );
     }
 
-    const body = await request.json();
-    const parsed = guardianConsentSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = guardianConsentSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid request" },

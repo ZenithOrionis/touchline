@@ -2,10 +2,11 @@ import { NextResponse } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
-import { checkTrialEligibility } from "@/lib/eligibility";
+import { checkTrialCapacityAvailable, checkTrialEligibility } from "@/lib/eligibility";
 import { applyTrialSchema } from "@/lib/validation";
 import { isMinor } from "@/lib/age";
-import { createNotification } from "@/lib/notifications";
+import { createNotificationsBulk } from "@/lib/notifications";
+import { isPrismaUniqueConstraintError, parseJsonBody } from "@/lib/http";
 
 export async function POST(
   request: Request,
@@ -24,8 +25,10 @@ export async function POST(
       );
     }
 
-    const body = await request.json().catch(() => ({}));
-    const parsed = applyTrialSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = applyTrialSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid application" },
@@ -107,55 +110,103 @@ export async function POST(
       );
     }
 
-    const application = await prisma.$transaction(async (tx) => {
-      const created = await tx.application.create({
-        data: {
-          trialId: trial.id,
-          playerProfileId: profile.id,
-          status: "SUBMITTED",
-          note: parsed.data.note ?? null,
-        },
-      });
-      await tx.applicationEvent.create({
-        data: {
-          applicationId: created.id,
-          actorUserId: user.id,
-          eventType: "STATUS_CHANGE",
-          fromStatus: null,
-          toStatus: "SUBMITTED",
-          message: "Application submitted.",
-        },
-      });
-      return created;
-    });
+    let outcome:
+      | { ok: true; application: Awaited<ReturnType<typeof prisma.application.create>> }
+      | { ok: false; status: number; error: string };
 
-    // Notify club admins
-    await Promise.all(
-      trial.club.memberships.map((m) =>
-        createNotification({
-          userId: m.userId,
-          type: "NEW_APPLICATION",
-          title: "New trial applicant",
-          body: `${profile.displayName} (${profile.primaryPosition}) applied for ${trial.title}.`,
-          linkUrl: `/club/applicants?trialId=${trial.id}`,
-        })
-      )
-    );
+    try {
+      outcome = await prisma.$transaction(async (tx) => {
+        // Lock the parent Trial row so concurrent applications/acceptances serialize capacity checks
+        await tx.$executeRaw`SELECT "id" FROM "Trial" WHERE "id" = ${trial.id} FOR UPDATE`;
 
-    // Notify guardian if applicant is a minor
-    if (isMinor(profile.user.dateOfBirth)) {
-      await Promise.all(
-        profile.user.playerLinks.map((g) =>
-          createNotification({
-            userId: g.guardianUserId,
-            type: "MINOR_APPLICATION",
-            title: `${profile.displayName} applied to a trial`,
-            body: `${profile.displayName} applied to ${trial.title} at ${trial.club.name}.`,
-            linkUrl: "/guardian",
-          })
-        )
+        const dup = await tx.application.findUnique({
+          where: {
+            trialId_playerProfileId: {
+              trialId: trial.id,
+              playerProfileId: profile.id,
+            },
+          },
+          select: { id: true },
+        });
+        if (dup) {
+          return {
+            ok: false,
+            status: 409,
+            error: "You have already applied to this trial.",
+          };
+        }
+
+        const acceptedCount = await tx.application.count({
+          where: { trialId: trial.id, status: "ACCEPTED" },
+        });
+        if (!checkTrialCapacityAvailable(acceptedCount, trial.placesCount)) {
+          return {
+            ok: false,
+            status: 409,
+            error: "All available places for this trial have already been filled.",
+          };
+        }
+
+        const created = await tx.application.create({
+          data: {
+            trialId: trial.id,
+            playerProfileId: profile.id,
+            status: "SUBMITTED",
+            note: parsed.data.note ?? null,
+          },
+        });
+        await tx.applicationEvent.create({
+          data: {
+            applicationId: created.id,
+            actorUserId: user.id,
+            eventType: "STATUS_CHANGE",
+            fromStatus: null,
+            toStatus: "SUBMITTED",
+            message: "Application submitted.",
+          },
+        });
+        return { ok: true, application: created };
+      });
+    } catch (err) {
+      if (isPrismaUniqueConstraintError(err)) {
+        return NextResponse.json(
+          { error: "You have already applied to this trial." },
+          { status: 409 }
+        );
+      }
+      throw err;
+    }
+
+    if (!outcome.ok) {
+      return NextResponse.json(
+        { error: outcome.error },
+        { status: outcome.status }
       );
     }
+
+    const application = outcome.application;
+
+    const notificationsToSend = trial.club.memberships.map((m) => ({
+      userId: m.userId,
+      type: "NEW_APPLICATION",
+      title: "New trial applicant",
+      body: `${profile.displayName} (${profile.primaryPosition}) applied for ${trial.title}.`,
+      linkUrl: `/club/applicants?trialId=${trial.id}`,
+    }));
+
+    if (isMinor(profile.user.dateOfBirth)) {
+      for (const g of profile.user.playerLinks) {
+        notificationsToSend.push({
+          userId: g.guardianUserId,
+          type: "MINOR_APPLICATION",
+          title: `${profile.displayName} applied to a trial`,
+          body: `${profile.displayName} applied to ${trial.title} at ${trial.club.name}.`,
+          linkUrl: "/guardian",
+        });
+      }
+    }
+
+    await createNotificationsBulk(notificationsToSend);
 
     return NextResponse.json({ application }, { status: 201 });
   } catch (err) {

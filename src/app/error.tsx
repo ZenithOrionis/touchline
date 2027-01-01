@@ -15,8 +15,13 @@ export default function GlobalError({
         Something went wrong
       </h1>
       <p className="text-sm text-muted-foreground">
-        {error.message || "An unexpected error occurred while loading Touchline."}
+        An unexpected error occurred while loading Touchline. Please try again.
       </p>
+      {error.digest && (
+        <p className="text-xs font-mono text-muted-foreground">
+          Reference: {error.digest}
+        </p>
+      )}
       <Button type="button" onClick={reset}>
         Try again
       </Button>

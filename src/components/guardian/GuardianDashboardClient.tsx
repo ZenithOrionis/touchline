@@ -119,7 +119,7 @@ export function GuardianDashboardClient({ links }: { links: GuardianLinkItem[] }
             Link Under-18 Player Account
           </CardTitle>
           <CardDescription>
-            Enter the 8-character invite code shown on your child&apos;s Touchline account (e.g. RUBY2027).
+            Enter the invite code shown on your child&apos;s Touchline account (e.g. TL9F3C1A0B24).
           </CardDescription>
         </CardHeader>
         <CardContent>

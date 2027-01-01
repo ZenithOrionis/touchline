@@ -4,6 +4,8 @@ import { getCurrentUser } from "@/lib/auth";
 import { requireAuthenticated } from "@/lib/permissions";
 import { updatePlayerProfileSchema } from "@/lib/validation";
 import { isMinor } from "@/lib/age";
+import { parseJsonBody } from "@/lib/http";
+import { cleanupOrphanedUpload } from "@/lib/upload-cleanup";
 
 export async function PATCH(request: Request) {
   try {
@@ -16,14 +18,21 @@ export async function PATCH(request: Request) {
       return NextResponse.json({ error: "Player profile required" }, { status: 403 });
     }
 
-    const body = await request.json();
-    const parsed = updatePlayerProfileSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = updatePlayerProfileSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid profile data" },
         { status: 400 }
       );
     }
+
+    const existing = await prisma.playerProfile.findUnique({
+      where: { id: user.playerProfileId },
+      select: { avatarUrl: true },
+    });
 
     const minor = isMinor(user.dateOfBirth);
     const data = parsed.data;
@@ -46,6 +55,14 @@ export async function PATCH(request: Request) {
         weightKg: minor ? null : data.weightKg ?? null,
       },
     });
+
+    if (
+      data.avatarUrl !== undefined &&
+      existing?.avatarUrl &&
+      existing.avatarUrl !== updated.avatarUrl
+    ) {
+      await cleanupOrphanedUpload(existing.avatarUrl);
+    }
 
     return NextResponse.json({ profile: updated });
   } catch (err) {

@@ -9,6 +9,8 @@ import {
   serializeComment,
   type FeedCommentItem,
 } from "@/lib/feed-posts";
+import { getClientIp, parseJsonBody } from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function GET(
   _request: Request,
@@ -57,8 +59,20 @@ export async function POST(
       return NextResponse.json({ error: "Post not found" }, { status: 404 });
     }
 
-    const body = await request.json();
-    const parsed = createPostCommentSchema.safeParse(body);
+    const ip = getClientIp(request);
+    const rate = await consumeRateLimit({
+      key: `posts:comment:${user.id}:${ip}`,
+      limit: 30,
+      windowMs: 10 * 60 * 1000,
+    });
+    if (!rate.allowed) {
+      return rateLimitResponse(rate.retryAfterSeconds);
+    }
+
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = createPostCommentSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid comment" },

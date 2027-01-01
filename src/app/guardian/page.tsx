@@ -40,9 +40,11 @@ export default async function GuardianPage() {
                   },
                   events: {
                     orderBy: { createdAt: "desc" },
+                    take: 25,
                   },
                 },
                 orderBy: { updatedAt: "desc" },
+                take: 50,
               },
             },
           },

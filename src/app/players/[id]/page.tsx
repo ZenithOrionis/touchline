@@ -115,7 +115,11 @@ export default async function PlayerProfilePage({
             select: { id: true },
           })
         : Promise.resolve(null),
-      viewer && viewer.id !== profile.userId && canAccessDirectMessages(viewer).allowed
+      viewer &&
+      viewer.id !== profile.userId &&
+      canAccessDirectMessages(viewer).allowed &&
+      !(isMinor(viewer.dateOfBirth) && viewer.consentStatus === "WITHDRAWN") &&
+      !(profileIsMinor && profile.consentStatus === "WITHDRAWN")
         ? areUsersMutualFriends(viewer.id, profile.userId)
         : Promise.resolve(false),
     ]);

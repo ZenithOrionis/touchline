@@ -5,6 +5,7 @@ import { canAccessDirectMessages } from "@/lib/permissions";
 import { editDirectMessageSchema } from "@/lib/validation";
 import { DM_MESSAGE_INCLUDE, serializeDirectMessage } from "@/lib/direct-messages";
 import { cleanupOrphanedUpload } from "@/lib/upload-cleanup";
+import { parseJsonBody } from "@/lib/http";
 
 export async function PATCH(
   request: Request,
@@ -41,8 +42,10 @@ export async function PATCH(
       );
     }
 
-    const body = await request.json();
-    const parsed = editDirectMessageSchema.safeParse(body);
+    const parsedJson = await parseJsonBody(request);
+    if (!parsedJson.ok) return parsedJson.response;
+
+    const parsed = editDirectMessageSchema.safeParse(parsedJson.data);
     if (!parsed.success) {
       return NextResponse.json(
         { error: parsed.error.issues[0]?.message ?? "Invalid message" },
