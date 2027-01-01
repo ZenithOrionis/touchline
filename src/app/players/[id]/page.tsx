@@ -98,17 +98,10 @@ export default async function PlayerProfilePage({
   const safeProfile = serializeSafePlayerProfile(viewer, target);
   const profileIsMinor = isMinor(profile.user.dateOfBirth);
 
-  let followerCount = 0;
-  let followingCount = 0;
-  let isFollowing = false;
-  let canDirectMessage = false;
-  const [posts, viewerIdentity] = await Promise.all([
-    profileIsMinor ? Promise.resolve([]) : fetchPlayerProfilePosts(profile.id, viewer),
-    getViewerAuthorIdentity(viewer),
-  ]);
-
-  if (!profileIsMinor) {
-    const [followers, following, viewerFollow, mutual] = await Promise.all([
+  const [posts, viewerIdentity, followers, following, viewerFollow, mutual] =
+    await Promise.all([
+      profileIsMinor ? Promise.resolve([]) : fetchPlayerProfilePosts(profile.id, viewer),
+      getViewerAuthorIdentity(viewer),
       prisma.follow.count({ where: { playerProfileId: profile.id } }),
       prisma.follow.count({ where: { followerUserId: profile.userId } }),
       viewer && viewer.id !== profile.userId
@@ -126,11 +119,11 @@ export default async function PlayerProfilePage({
         ? areUsersMutualFriends(viewer.id, profile.userId)
         : Promise.resolve(false),
     ]);
-    followerCount = followers;
-    followingCount = following;
-    isFollowing = Boolean(viewerFollow);
-    canDirectMessage = mutual;
-  }
+
+  const followerCount = followers;
+  const followingCount = following;
+  const isFollowing = Boolean(viewerFollow);
+  const canDirectMessage = mutual;
 
   const completeness = calculateProfileCompleteness({
     isMinor: safeProfile.isMinor,

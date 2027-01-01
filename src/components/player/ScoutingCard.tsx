@@ -123,22 +123,20 @@ export function ScoutingCardView({
                     <span>Weight: {profile.weightKg} kg</span>
                   )}
                 </div>
-                {!profile.isMinor && (
-                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-chalk/80">
-                    <span>
-                      <strong className="text-white">{followerCount}</strong> Followers
-                    </span>
-                    <span>·</span>
-                    <span>
-                      <strong className="text-white">{followingCount}</strong> Following
-                    </span>
-                  </div>
-                )}
+                <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-chalk/80">
+                  <span>
+                    <strong className="text-white">{followerCount}</strong> Followers
+                  </span>
+                  <span>·</span>
+                  <span>
+                    <strong className="text-white">{followingCount}</strong> Following
+                  </span>
+                </div>
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
-              {!profile.isMinor && !isOwner && (
+              {!isOwner && (
                 <FollowPlayerButton
                   playerProfileId={profile.id}
                   initialFollowing={isFollowing}

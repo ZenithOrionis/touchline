@@ -8,15 +8,15 @@ export interface DemoAccountOption {
 export const DEMO_ACCOUNTS: DemoAccountOption[] = [
   {
     label: "Mason Reid",
-    roleLabel: "Adult Player (22 · CM)",
+    roleLabel: "Player (22 · CM)",
     email: "mason.reid@touchline.demo",
-    summary: "Public adult profile, open to trials, can post & apply",
+    summary: "Public profile, open to trials, can post & apply",
   },
   {
     label: "Chloe Hart",
-    roleLabel: "Adult Player (20 · Women's ST)",
+    roleLabel: "Player (20 · Women's ST)",
     email: "chloe.hart@touchline.demo",
-    summary: "Adult women's striker, active applications",
+    summary: "Women's striker, active applications",
   },
   {
     label: "Jayden Cole",

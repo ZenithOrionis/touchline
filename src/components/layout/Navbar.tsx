@@ -1,5 +1,4 @@
 import { getCurrentUser } from "@/lib/auth";
-import { isMinor } from "@/lib/age";
 import { prisma } from "@/lib/db";
 import { NavbarClient } from "./NavbarClient";
 
@@ -7,18 +6,16 @@ export async function Navbar() {
   const user = await getCurrentUser();
   let unreadNotifications = 0;
   let unreadMessages = 0;
-  const canUseMessages = Boolean(user && !isMinor(user.dateOfBirth));
+  const canUseMessages = Boolean(user);
 
   if (user) {
     const [notifCount, dmCount] = await Promise.all([
       prisma.notification.count({
         where: { userId: user.id, read: false },
       }),
-      canUseMessages
-        ? prisma.directMessage.count({
-            where: { recipientId: user.id, readAt: null, deletedAt: null },
-          })
-        : Promise.resolve(0),
+      prisma.directMessage.count({
+        where: { recipientId: user.id, readAt: null, deletedAt: null },
+      }),
     ]);
     unreadNotifications = notifCount;
     unreadMessages = dmCount;

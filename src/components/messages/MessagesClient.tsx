@@ -14,6 +14,7 @@ import {
   Send,
   ShieldCheck,
   Trash2,
+  UserPlus,
   Users,
   X,
 } from "lucide-react";
@@ -27,6 +28,7 @@ import { uploadImageFile } from "@/lib/upload-client";
 import { cn, formatDateShort } from "@/lib/utils";
 import type {
   DirectMessageDTO,
+  FollowBackCandidate,
   FriendConversationSummary,
 } from "@/lib/direct-messages";
 
@@ -40,23 +42,56 @@ function formatMsgTime(iso: string): string {
 export function MessagesClient({
   viewerId,
   initialFriends,
+  initialFollowBackCandidates = [],
   initialSelectedFriendId,
   initialMessages,
   initialCanSend,
 }: {
   viewerId: string;
   initialFriends: FriendConversationSummary[];
+  initialFollowBackCandidates?: FollowBackCandidate[];
   initialSelectedFriendId: string | null;
   initialMessages: DirectMessageDTO[];
   initialCanSend: boolean;
 }) {
   const [friends, setFriends] = React.useState<FriendConversationSummary[]>(initialFriends);
+  const [followBackCandidates, setFollowBackCandidates] = React.useState<
+    FollowBackCandidate[]
+  >(initialFollowBackCandidates);
+  const [followingCandidateId, setFollowingCandidateId] = React.useState<string | null>(
+    null
+  );
   const [selectedFriendId, setSelectedFriendId] = React.useState<string | null>(
     initialSelectedFriendId
   );
   const [messages, setMessages] = React.useState<DirectMessageDTO[]>(initialMessages);
   const [canSend, setCanSend] = React.useState(initialCanSend);
   const [loadingThread, setLoadingThread] = React.useState(false);
+
+  const threadCacheRef = React.useRef<
+    Map<
+      string,
+      {
+        conversationId: string | null;
+        canSend: boolean;
+        messages: DirectMessageDTO[];
+      }
+    >
+  >(new Map());
+
+  React.useEffect(() => {
+    if (initialSelectedFriendId) {
+      threadCacheRef.current.set(initialSelectedFriendId, {
+        conversationId:
+          initialFriends.find((f) => f.friendUserId === initialSelectedFriendId)
+            ?.conversationId ?? null,
+        canSend: initialCanSend,
+        messages: initialMessages,
+      });
+    }
+    // Seed initial thread cache once on mount
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
   const [search, setSearch] = React.useState("");
   const [filterMode, setFilterMode] = React.useState<FilterMode>("all");
@@ -74,6 +109,39 @@ export function MessagesClient({
   const fileInputRef = React.useRef<HTMLInputElement>(null);
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const lastLocalMutationRef = React.useRef(0);
+  const prevViewerIdRef = React.useRef(viewerId);
+  const pendingFollowCommitsRef = React.useRef<Map<string, Promise<boolean>>>(new Map());
+
+  React.useEffect(() => {
+    if (prevViewerIdRef.current !== viewerId) {
+      prevViewerIdRef.current = viewerId;
+      setFriends(initialFriends);
+      setFollowBackCandidates(initialFollowBackCandidates);
+      setSelectedFriendId(initialSelectedFriendId);
+      setMessages(initialMessages);
+      setCanSend(initialCanSend);
+      setReplyTo(null);
+      setEditingId(null);
+      setError(null);
+      threadCacheRef.current.clear();
+      if (initialSelectedFriendId) {
+        threadCacheRef.current.set(initialSelectedFriendId, {
+          conversationId:
+            initialFriends.find((f) => f.friendUserId === initialSelectedFriendId)
+              ?.conversationId ?? null,
+          canSend: initialCanSend,
+          messages: initialMessages,
+        });
+      }
+    }
+  }, [
+    viewerId,
+    initialFriends,
+    initialFollowBackCandidates,
+    initialSelectedFriendId,
+    initialMessages,
+    initialCanSend,
+  ]);
 
   const activeFriend = React.useMemo(
     () => friends.find((f) => f.friendUserId === selectedFriendId) ?? null,
@@ -86,6 +154,7 @@ export function MessagesClient({
 
   const loadThread = React.useCallback(
     async (friendUserId: string, silent = false) => {
+      if (!friendUserId || friendUserId === viewerId) return;
       if (!silent) {
         setLoadingThread(true);
         setError(null);
@@ -102,9 +171,21 @@ export function MessagesClient({
         }
         if (lastLocalMutationRef.current > startedAt) return;
 
-        if (Array.isArray(data.messages)) {
-          setMessages(data.messages as DirectMessageDTO[]);
-        }
+        const loadedMessages = Array.isArray(data.messages)
+          ? (data.messages as DirectMessageDTO[])
+          : [];
+        const loadedCanSend =
+          typeof data.canSend === "boolean" ? data.canSend : canSend;
+        const loadedConvId =
+          typeof data.conversationId === "string" ? data.conversationId : null;
+
+        threadCacheRef.current.set(friendUserId, {
+          conversationId: loadedConvId,
+          canSend: loadedCanSend,
+          messages: loadedMessages,
+        });
+
+        setMessages(loadedMessages);
         if (typeof data.canSend === "boolean") {
           setCanSend(data.canSend);
         }
@@ -114,7 +195,7 @@ export function MessagesClient({
               ? {
                   ...f,
                   unreadCount: 0,
-                  conversationId: data.conversationId ?? f.conversationId,
+                  conversationId: loadedConvId ?? f.conversationId,
                 }
               : f
           )
@@ -125,16 +206,22 @@ export function MessagesClient({
         if (!silent) setLoadingThread(false);
       }
     },
-    []
+    [viewerId]
   );
 
   const refreshDirectory = React.useCallback(async () => {
     try {
       const res = await fetch("/api/messages/conversations", { cache: "no-store" });
       if (!res.ok) return;
-      const data = (await res.json()) as { friends?: FriendConversationSummary[] };
+      const data = (await res.json()) as {
+        friends?: FriendConversationSummary[];
+        followBackCandidates?: FollowBackCandidate[];
+      };
       if (Array.isArray(data.friends)) {
         setFriends(data.friends);
+      }
+      if (Array.isArray(data.followBackCandidates)) {
+        setFollowBackCandidates(data.followBackCandidates);
       }
     } catch {
       // Ignore background refresh network error
@@ -152,10 +239,10 @@ export function MessagesClient({
       if (!inFlight && document.visibilityState === "visible") {
         inFlight = true;
         try {
-          if (selectedFriendId) {
-            await loadThread(selectedFriendId, true);
-          }
-          await refreshDirectory();
+          await Promise.all([
+            selectedFriendId ? loadThread(selectedFriendId, true) : Promise.resolve(),
+            refreshDirectory(),
+          ]);
         } finally {
           inFlight = false;
         }
@@ -182,7 +269,77 @@ export function MessagesClient({
     setReplyTo(null);
     setEditingId(null);
     setError(null);
+
+    const cached = threadCacheRef.current.get(friendUserId);
+    if (cached) {
+      setMessages(cached.messages);
+      setCanSend(cached.canSend);
+      setLoadingThread(false);
+      void loadThread(friendUserId, true);
+      return;
+    }
+
+    setMessages([]);
     await loadThread(friendUserId);
+  }
+
+  async function handleFollowBack(candidate: FollowBackCandidate) {
+    setError(null);
+    setFollowingCandidateId(candidate.userId);
+    const prevCandidates = followBackCandidates;
+    const prevFriends = friends;
+    const optimisticFriend: FriendConversationSummary = {
+      friendUserId: candidate.userId,
+      displayName: candidate.displayName,
+      badge: candidate.badge,
+      region: candidate.region,
+      href: null,
+      avatarUrl: candidate.avatarUrl,
+      isMutualFriend: true,
+      conversationId: null,
+      lastMessagePreview: null,
+      lastMessageAt: null,
+      unreadCount: 0,
+    };
+
+    setFollowBackCandidates((prev) =>
+      prev.filter((c) => c.userId !== candidate.userId)
+    );
+    setFriends((prev) =>
+      prev.some((f) => f.friendUserId === candidate.userId)
+        ? prev
+        : [optimisticFriend, ...prev]
+    );
+    setSelectedFriendId(candidate.userId);
+    setMessages([]);
+    setCanSend(true);
+    setLoadingThread(false);
+
+    const commitPromise = (async (): Promise<boolean> => {
+      try {
+        const res = await fetch(candidate.followEndpoint, { method: "POST" });
+        if (!res.ok) {
+          const data = await res.json().catch(() => ({}));
+          setFollowBackCandidates(prevCandidates);
+          setFriends(prevFriends);
+          setError(data.error ?? "Could not follow back");
+          return false;
+        }
+        void Promise.all([refreshDirectory(), loadThread(candidate.userId, true)]);
+        return true;
+      } catch {
+        setFollowBackCandidates(prevCandidates);
+        setFriends(prevFriends);
+        setError("Network error following user");
+        return false;
+      } finally {
+        pendingFollowCommitsRef.current.delete(candidate.userId);
+        setFollowingCandidateId(null);
+      }
+    })();
+
+    pendingFollowCommitsRef.current.set(candidate.userId, commitPromise);
+    await commitPromise;
   }
 
   async function handleImageUpload(file: File) {
@@ -254,6 +411,17 @@ export function MessagesClient({
     );
 
     try {
+      const pendingFollow = pendingFollowCommitsRef.current.get(targetFriendId);
+      if (pendingFollow) {
+        const followed = await pendingFollow;
+        if (!followed) {
+          setMessages((prev) => prev.filter((m) => m.id !== tempId));
+          setDraft(text);
+          setImageUrl(attachedImg ?? "");
+          return;
+        }
+      }
+
       const res = await fetch(`/api/messages/with/${targetFriendId}`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
@@ -276,7 +444,15 @@ export function MessagesClient({
       }
 
       const confirmed = data.message as DirectMessageDTO;
-      setMessages((prev) => prev.map((m) => (m.id === tempId ? confirmed : m)));
+      setMessages((prev) => {
+        const next = prev.map((m) => (m.id === tempId ? confirmed : m));
+        threadCacheRef.current.set(targetFriendId, {
+          conversationId: data.conversationId ?? activeFriend?.conversationId ?? null,
+          canSend: true,
+          messages: next,
+        });
+        return next;
+      });
       setFriends((prev) =>
         prev.map((f) =>
           f.friendUserId === targetFriendId
@@ -324,9 +500,18 @@ export function MessagesClient({
         return;
       }
       if (data.message) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === messageId ? (data.message as DirectMessageDTO) : m))
-        );
+        setMessages((prev) => {
+          const next = prev.map((m) =>
+            m.id === messageId ? (data.message as DirectMessageDTO) : m
+          );
+          if (selectedFriendId) {
+            const cached = threadCacheRef.current.get(selectedFriendId);
+            if (cached) {
+              threadCacheRef.current.set(selectedFriendId, { ...cached, messages: next });
+            }
+          }
+          return next;
+        });
       }
     } catch {
       setMessages(prevMessages);
@@ -354,9 +539,18 @@ export function MessagesClient({
         return;
       }
       if (data.message) {
-        setMessages((prev) =>
-          prev.map((m) => (m.id === messageId ? (data.message as DirectMessageDTO) : m))
-        );
+        setMessages((prev) => {
+          const next = prev.map((m) =>
+            m.id === messageId ? (data.message as DirectMessageDTO) : m
+          );
+          if (selectedFriendId) {
+            const cached = threadCacheRef.current.get(selectedFriendId);
+            if (cached) {
+              threadCacheRef.current.set(selectedFriendId, { ...cached, messages: next });
+            }
+          }
+          return next;
+        });
       }
     } catch {
       setMessages(prevMessages);
@@ -399,7 +593,7 @@ export function MessagesClient({
         <div className="flex flex-wrap items-center justify-between gap-2">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
-              18+ Mutual Friends Messaging
+              Mutual Friends Messaging
             </p>
             <h1 className="font-display text-3xl font-bold uppercase text-pitch-900">
               Direct Messages
@@ -407,7 +601,7 @@ export function MessagesClient({
           </div>
           <div className="inline-flex items-center gap-1.5 rounded-md border border-pitch-900/15 bg-pitch-50 px-3 py-1.5 text-xs text-pitch-900">
             <ShieldCheck className="h-4 w-4 text-pitch-700" />
-            <span>Only adult friends who follow each other can message</span>
+            <span>Friends who follow each other can message</span>
           </div>
         </div>
 
@@ -457,6 +651,56 @@ export function MessagesClient({
               </div>
 
               <div className="flex-1 divide-y overflow-y-auto">
+                {followBackCandidates.length > 0 && (
+                  <div className="bg-pitch-50/50 p-3 space-y-2">
+                    <p className="text-[11px] font-bold uppercase tracking-wider text-pitch-700">
+                      Followed You · Follow Back
+                    </p>
+                    <div className="space-y-2">
+                      {followBackCandidates.map((cand) => (
+                        <div
+                          key={cand.userId}
+                          className="flex items-center justify-between gap-2 rounded-md border bg-white px-2.5 py-2"
+                        >
+                          <div className="flex items-center gap-2 min-w-0">
+                            {cand.avatarUrl ? (
+                              <img
+                                src={cand.avatarUrl}
+                                alt=""
+                                className="h-8 w-8 shrink-0 rounded-md border object-cover object-top"
+                              />
+                            ) : (
+                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border bg-pitch-900 text-[10px] font-bold text-volt">
+                                {cand.displayName.slice(0, 2).toUpperCase()}
+                              </div>
+                            )}
+                            <div className="min-w-0">
+                              <p className="truncate text-xs font-semibold text-pitch-900">
+                                {cand.displayName}
+                              </p>
+                              <p className="truncate text-[10px] text-muted-foreground">
+                                {cand.badge}
+                                {cand.region ? ` · ${cand.region}` : ""}
+                              </p>
+                            </div>
+                          </div>
+                          <Button
+                            type="button"
+                            size="sm"
+                            variant="outline"
+                            disabled={followingCandidateId === cand.userId}
+                            onClick={() => void handleFollowBack(cand)}
+                            className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                          >
+                            <UserPlus className="h-3 w-3" />
+                            Follow Back
+                          </Button>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                )}
+
                 {filteredFriends.length === 0 ? (
                   <div className="p-6 text-center text-xs text-muted-foreground space-y-2">
                     <Users className="mx-auto h-7 w-7 text-pitch-700/60" />
@@ -537,7 +781,7 @@ export function MessagesClient({
                     Select a friend to start chatting
                   </p>
                   <p className="max-w-sm text-xs">
-                    When you and another 18+ player or club follow each other, they appear in your friends list automatically.
+                    When you and another player or club follow each other, they appear in your friends list automatically.
                   </p>
                 </div>
               ) : (

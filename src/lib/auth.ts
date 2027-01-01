@@ -1,4 +1,5 @@
 import crypto from "node:crypto";
+import { cache } from "react";
 import { cookies } from "next/headers";
 import { prisma } from "./db";
 import type { Role } from "./constants";
@@ -163,7 +164,20 @@ export interface SessionUser {
   linkedMinorUserIds: string[];
 }
 
-export async function getCurrentUser(): Promise<SessionUser | null> {
+interface RawCurrentUserRow {
+  id: string;
+  email: string;
+  role: string;
+  dateOfBirth: Date;
+  suspended: boolean;
+  sessionVersion: number;
+  playerProfileId: string | null;
+  consentStatus: string | null;
+  clubs: SessionClubInfo[] | string;
+  linkedMinorUserIds: string[] | string;
+}
+
+export const getCurrentUser = cache(async (): Promise<SessionUser | null> => {
   const cookieStore = await cookies();
   const raw = cookieStore.get(COOKIE_NAME)?.value;
   if (!raw) return null;
@@ -171,49 +185,73 @@ export async function getCurrentUser(): Promise<SessionUser | null> {
   const payload = verifySessionToken(raw);
   if (!payload) return null;
 
-  const user = await prisma.user.findUnique({
-    where: { id: payload.userId },
-    include: {
-      playerProfile: {
-        select: { id: true, consentStatus: true },
-      },
-      clubMemberships: {
-        include: {
-          club: {
-            select: {
-              id: true,
-              slug: true,
-              name: true,
-              verificationStatus: true,
-            },
-          },
-        },
-      },
-      guardianLinks: {
-        select: { playerUserId: true, status: true },
-      },
-    },
-  });
+  const rows = await prisma.$queryRaw<RawCurrentUserRow[]>`
+    SELECT
+      u."id",
+      u."email",
+      u."role",
+      u."dateOfBirth",
+      u."suspended",
+      u."sessionVersion",
+      pp."id" AS "playerProfileId",
+      pp."consentStatus" AS "consentStatus",
+      COALESCE(
+        (
+          SELECT json_agg(
+            json_build_object(
+              'clubId', c."id",
+              'clubSlug', c."slug",
+              'clubName', c."name",
+              'verificationStatus', c."verificationStatus",
+              'membershipRole', cm."role"
+            )
+          )
+          FROM "ClubMembership" cm
+          JOIN "Club" c ON c."id" = cm."clubId"
+          WHERE cm."userId" = u."id"
+        ),
+        '[]'::json
+      ) AS "clubs",
+      COALESCE(
+        (
+          SELECT json_agg(gl."playerUserId")
+          FROM "GuardianLink" gl
+          WHERE gl."guardianUserId" = u."id"
+        ),
+        '[]'::json
+      ) AS "linkedMinorUserIds"
+    FROM "User" u
+    LEFT JOIN "PlayerProfile" pp ON pp."userId" = u."id"
+    WHERE u."id" = ${payload.userId}
+    LIMIT 1
+  `;
 
+  const user = rows[0];
   if (!user || user.suspended || user.sessionVersion !== payload.sessionVersion) {
     return null;
   }
+
+  const clubs =
+    typeof user.clubs === "string"
+      ? (JSON.parse(user.clubs) as SessionClubInfo[])
+      : user.clubs;
+  const linkedMinorUserIds =
+    typeof user.linkedMinorUserIds === "string"
+      ? (JSON.parse(user.linkedMinorUserIds) as string[])
+      : user.linkedMinorUserIds;
 
   return {
     id: user.id,
     email: user.email,
     role: user.role as Role,
-    dateOfBirth: user.dateOfBirth,
+    dateOfBirth:
+      user.dateOfBirth instanceof Date
+        ? user.dateOfBirth
+        : new Date(user.dateOfBirth),
     suspended: user.suspended,
-    playerProfileId: user.playerProfile?.id ?? null,
-    consentStatus: user.playerProfile?.consentStatus ?? null,
-    clubs: user.clubMemberships.map((m) => ({
-      clubId: m.club.id,
-      clubSlug: m.club.slug,
-      clubName: m.club.name,
-      verificationStatus: m.club.verificationStatus,
-      membershipRole: m.role,
-    })),
-    linkedMinorUserIds: user.guardianLinks.map((g) => g.playerUserId),
+    playerProfileId: user.playerProfileId ?? null,
+    consentStatus: user.consentStatus ?? null,
+    clubs: clubs ?? [],
+    linkedMinorUserIds: linkedMinorUserIds ?? [],
   };
-}
+});

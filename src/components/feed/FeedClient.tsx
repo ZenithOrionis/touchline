@@ -238,7 +238,7 @@ export function FeedClient({
               Touchline Feed
             </h1>
             <p className="text-sm text-muted-foreground">
-              Updates from clubs you follow and public adult players. No ranking algorithm.
+              Updates from clubs and players you follow. No ranking algorithm.
             </p>
           </div>
 
@@ -313,7 +313,7 @@ export function FeedClient({
                   <>
                     <p>
                       {followedPlayerIds.length === 0
-                        ? "You are not following any adult players yet."
+                        ? "You are not following any players yet."
                         : "None of the players you follow have posted updates yet."}
                     </p>
                     <p className="text-xs">
@@ -327,7 +327,7 @@ export function FeedClient({
                       : "None of the clubs you follow have posted updates yet."}
                   </p>
                 ) : (
-                  <p>No updates yet. Follow verified clubs or adult players to see updates here.</p>
+                  <p>No updates yet. Follow verified clubs or players to see updates here.</p>
                 )}
               </CardContent>
             </Card>
@@ -375,12 +375,12 @@ export function FeedClient({
                 </Badge>
               </div>
               <p className="text-xs text-muted-foreground">
-                Public adult players · Under-18 profiles stay hidden for safeguarding.
+                Players you can follow on Touchline.
               </p>
             </CardHeader>
             <CardContent className="space-y-3">
               {playersList.length === 0 ? (
-                <p className="text-xs text-muted-foreground">No adult player profiles available yet.</p>
+                <p className="text-xs text-muted-foreground">No player profiles available yet.</p>
               ) : (
                 playersList.map((player) => {
                   const isFollowing = followedPlayerIds.includes(player.id);

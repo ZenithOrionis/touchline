@@ -1,5 +1,6 @@
+import crypto from "node:crypto";
+import { Prisma } from "@prisma/client";
 import { prisma } from "./db";
-import { isMinor } from "./age";
 import type { SessionUser } from "./auth";
 import { resolvePublicAuthorIdentity } from "./feed-posts";
 
@@ -15,6 +16,15 @@ export interface FriendConversationSummary {
   lastMessagePreview: string | null;
   lastMessageAt: string | null;
   unreadCount: number;
+}
+
+export interface FollowBackCandidate {
+  userId: string;
+  displayName: string;
+  badge: string;
+  region: string | null;
+  avatarUrl: string | null;
+  followEndpoint: string;
 }
 
 export interface DirectMessageDTO {
@@ -41,55 +51,32 @@ export function orderUserPair(a: string, b: string): [string, string] {
   return a < b ? [a, b] : [b, a];
 }
 
-/** Race-safe lookup-or-create for a canonical (userOneId < userTwoId) DM conversation. */
+/** Atomic, single-round-trip lookup-or-create for a canonical (userOneId < userTwoId) DM conversation. */
 export async function findOrCreateConversation(
   userOneId: string,
   userTwoId: string,
   touchAt?: Date
 ): Promise<{ id: string }> {
-  const existing = await prisma.conversation.findUnique({
-    where: { userOneId_userTwoId: { userOneId, userTwoId } },
-    select: { id: true },
-  });
+  const id = `conv_${crypto.randomBytes(12).toString("hex")}`;
+  const now = touchAt ?? new Date();
+  const rows = touchAt
+    ? await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO "Conversation" ("id", "userOneId", "userTwoId", "lastMessageAt", "createdAt", "updatedAt")
+        VALUES (${id}, ${userOneId}, ${userTwoId}, ${now}, ${now}, ${now})
+        ON CONFLICT ("userOneId", "userTwoId") DO UPDATE
+          SET "lastMessageAt" = EXCLUDED."lastMessageAt",
+              "updatedAt" = EXCLUDED."updatedAt"
+        RETURNING "id"
+      `
+    : await prisma.$queryRaw<{ id: string }[]>`
+        INSERT INTO "Conversation" ("id", "userOneId", "userTwoId", "lastMessageAt", "createdAt", "updatedAt")
+        VALUES (${id}, ${userOneId}, ${userTwoId}, ${now}, ${now}, ${now})
+        ON CONFLICT ("userOneId", "userTwoId") DO UPDATE
+          SET "updatedAt" = EXCLUDED."updatedAt"
+        RETURNING "id"
+      `;
 
-  if (existing) {
-    if (touchAt) {
-      await prisma.conversation.update({
-        where: { id: existing.id },
-        data: { lastMessageAt: touchAt },
-      });
-    }
-    return existing;
-  }
-
-  try {
-    return await prisma.conversation.create({
-      data: touchAt
-        ? { userOneId, userTwoId, lastMessageAt: touchAt }
-        : { userOneId, userTwoId },
-      select: { id: true },
-    });
-  } catch (err) {
-    if (
-      err &&
-      typeof err === "object" &&
-      "code" in err &&
-      (err as { code?: string }).code === "P2002"
-    ) {
-      const winner = await prisma.conversation.findUniqueOrThrow({
-        where: { userOneId_userTwoId: { userOneId, userTwoId } },
-        select: { id: true },
-      });
-      if (touchAt) {
-        await prisma.conversation.update({
-          where: { id: winner.id },
-          data: { lastMessageAt: touchAt },
-        });
-      }
-      return winner;
-    }
-    throw err;
-  }
+  return rows[0]!;
 }
 
 export const DM_MESSAGE_INCLUDE = {
@@ -198,220 +185,624 @@ export async function areUsersMutualFriends(
   return aFollowsB && bFollowsA;
 }
 
+export function computeMutualFromFollows(
+  viewer: { id: string; playerProfileId: string | null; clubIds: string[] },
+  peer: { id: string; playerProfileId: string | null; clubIds: string[] },
+  follows: Array<{
+    followerUserId: string;
+    playerProfileId: string | null;
+    clubId: string | null;
+  }>
+): boolean {
+  const viewerClubSet = new Set(viewer.clubIds);
+  const peerClubSet = new Set(peer.clubIds);
+
+  const viewerFollowsPeer = follows.some(
+    (f) =>
+      f.followerUserId === viewer.id &&
+      ((peer.playerProfileId && f.playerProfileId === peer.playerProfileId) ||
+        (f.clubId && peerClubSet.has(f.clubId)))
+  );
+
+  const peerFollowsViewer = follows.some(
+    (f) =>
+      f.followerUserId === peer.id &&
+      ((viewer.playerProfileId && f.playerProfileId === viewer.playerProfileId) ||
+        (f.clubId && viewerClubSet.has(f.clubId)))
+  );
+
+  return viewerFollowsPeer && peerFollowsViewer;
+}
+
+interface RawPeerRow {
+  id: string;
+  role: string;
+  suspended: boolean;
+  playerProfileId: string | null;
+  displayName: string | null;
+  primaryPosition: string | null;
+  playerRegion: string | null;
+  avatarUrl: string | null;
+  clubIds: string[] | string;
+  firstClubName: string | null;
+  firstClubSlug: string | null;
+  firstClubCrestUrl: string | null;
+  firstClubRegion: string | null;
+}
+
+interface RawMessageRow {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  recipientId: string;
+  body: string;
+  imageUrl: string | null;
+  editedAt: Date | null;
+  deletedAt: Date | null;
+  readAt: Date | null;
+  createdAt: Date;
+  replyToId: string | null;
+  replyToSenderId: string | null;
+  replyToBody: string | null;
+  replyToDeletedAt: Date | null;
+}
+
+function toDateOrNull(val: Date | string | null | undefined): Date | null {
+  if (!val) return null;
+  return val instanceof Date ? val : new Date(val);
+}
+
+function toDateRequired(val: Date | string): Date {
+  return val instanceof Date ? val : new Date(val);
+}
+
+function mapRawMessage(row: RawMessageRow, viewerId: string): DirectMessageDTO {
+  return serializeDirectMessage(
+    {
+      id: row.id,
+      conversationId: row.conversationId,
+      senderId: row.senderId,
+      recipientId: row.recipientId,
+      body: row.body,
+      imageUrl: row.imageUrl,
+      editedAt: toDateOrNull(row.editedAt),
+      deletedAt: toDateOrNull(row.deletedAt),
+      readAt: toDateOrNull(row.readAt),
+      createdAt: toDateRequired(row.createdAt),
+      replyTo: row.replyToId
+        ? {
+            id: row.replyToId,
+            senderId: row.replyToSenderId ?? "",
+            body: row.replyToBody ?? "",
+            deletedAt: toDateOrNull(row.replyToDeletedAt),
+          }
+        : null,
+    },
+    viewerId
+  );
+}
+
+/**
+ * Loads peer identity, mutual-follow status, conversation, and up to 100 recent messages
+ * in a single parallel DB round-trip (eliminating nested Prisma include waterfalls).
+ */
+export async function loadThreadWithPeerFast(
+  viewer: SessionUser,
+  peerUserId: string
+) {
+  const [userOneId, userTwoId] = orderUserPair(viewer.id, peerUserId);
+
+  const [peerRows, follows, convRows, msgRows] = await Promise.all([
+    prisma.$queryRaw<RawPeerRow[]>`
+      SELECT
+        u."id",
+        u."role",
+        u."suspended",
+        pp."id" AS "playerProfileId",
+        pp."displayName" AS "displayName",
+        pp."primaryPosition" AS "primaryPosition",
+        pp."region" AS "playerRegion",
+        pp."avatarUrl" AS "avatarUrl",
+        COALESCE(
+          (
+            SELECT json_agg(cm."clubId")
+            FROM "ClubMembership" cm
+            WHERE cm."userId" = u."id"
+          ),
+          '[]'::json
+        ) AS "clubIds",
+        c."name" AS "firstClubName",
+        c."slug" AS "firstClubSlug",
+        c."crestUrl" AS "firstClubCrestUrl",
+        c."region" AS "firstClubRegion"
+      FROM "User" u
+      LEFT JOIN "PlayerProfile" pp ON pp."userId" = u."id"
+      LEFT JOIN LATERAL (
+        SELECT cl."name", cl."slug", cl."crestUrl", cl."region"
+        FROM "ClubMembership" cm2
+        JOIN "Club" cl ON cl."id" = cm2."clubId"
+        WHERE cm2."userId" = u."id"
+        ORDER BY cm2."createdAt" ASC
+        LIMIT 1
+      ) c ON true
+      WHERE u."id" = ${peerUserId}
+      LIMIT 1
+    `,
+    prisma.follow.findMany({
+      where: { followerUserId: { in: [viewer.id, peerUserId] } },
+      select: { followerUserId: true, playerProfileId: true, clubId: true },
+    }),
+    prisma.conversation.findUnique({
+      where: { userOneId_userTwoId: { userOneId, userTwoId } },
+      select: { id: true },
+    }),
+    prisma.$queryRaw<RawMessageRow[]>`
+      SELECT
+        m."id",
+        m."conversationId",
+        m."senderId",
+        m."recipientId",
+        m."body",
+        m."imageUrl",
+        m."editedAt",
+        m."deletedAt",
+        m."readAt",
+        m."createdAt",
+        r."id" AS "replyToId",
+        r."senderId" AS "replyToSenderId",
+        r."body" AS "replyToBody",
+        r."deletedAt" AS "replyToDeletedAt"
+      FROM "Conversation" conv
+      JOIN "DirectMessage" m ON m."conversationId" = conv."id"
+      LEFT JOIN "DirectMessage" r ON r."id" = m."replyToId"
+      WHERE conv."userOneId" = ${userOneId} AND conv."userTwoId" = ${userTwoId}
+      ORDER BY m."createdAt" ASC
+      LIMIT 100
+    `,
+  ]);
+
+  const peer = peerRows[0];
+  if (!peer || peer.suspended) {
+    return { status: 404 as const, error: "User not found" };
+  }
+
+  const peerClubIds =
+    typeof peer.clubIds === "string"
+      ? (JSON.parse(peer.clubIds) as string[])
+      : peer.clubIds;
+
+  const mutual = computeMutualFromFollows(
+    {
+      id: viewer.id,
+      playerProfileId: viewer.playerProfileId,
+      clubIds: viewer.clubs.map((c) => c.clubId),
+    },
+    {
+      id: peer.id,
+      playerProfileId: peer.playerProfileId,
+      clubIds: peerClubIds ?? [],
+    },
+    follows
+  );
+
+  if (!convRows && !mutual) {
+    return {
+      status: 403 as const,
+      error: "Direct messages are only available between friends who follow each other.",
+    };
+  }
+
+  let conversationId = convRows?.id ?? null;
+  let finalMsgRows = msgRows;
+
+  if (!conversationId && mutual) {
+    const created = await findOrCreateConversation(userOneId, userTwoId);
+    conversationId = created.id;
+    finalMsgRows = [];
+  }
+
+  if (!conversationId) {
+    return { status: 404 as const, error: "Conversation not found" };
+  }
+
+  const unreadIds = finalMsgRows
+    .filter((m) => m.recipientId === viewer.id && !m.readAt && !m.deletedAt)
+    .map((m) => m.id);
+
+  if (unreadIds.length > 0) {
+    const now = new Date();
+    await prisma.directMessage.updateMany({
+      where: { id: { in: unreadIds } },
+      data: { readAt: now },
+    });
+    const unreadSet = new Set(unreadIds);
+    finalMsgRows = finalMsgRows.map((m) =>
+      unreadSet.has(m.id) ? { ...m, readAt: now } : m
+    );
+  }
+
+  const identity = resolvePublicAuthorIdentity({
+    role: peer.role,
+    playerProfile: peer.playerProfileId
+      ? {
+          id: peer.playerProfileId,
+          displayName: peer.displayName ?? "Player",
+          primaryPosition: peer.primaryPosition ?? "",
+          avatarUrl: peer.avatarUrl,
+        }
+      : null,
+    clubMemberships: peer.firstClubName
+      ? [
+          {
+            club: {
+              name: peer.firstClubName,
+              slug: peer.firstClubSlug ?? "",
+              crestUrl: peer.firstClubCrestUrl,
+            },
+          },
+        ]
+      : [],
+  });
+
+  return {
+    status: 200 as const,
+    conversationId,
+    canSend: mutual,
+    friend: {
+      userId: peer.id,
+      displayName: identity.authorName,
+      badge: identity.authorBadge,
+      region: peer.playerRegion ?? peer.firstClubRegion ?? null,
+      href: identity.authorHref,
+      avatarUrl: identity.authorAvatarUrl,
+      isMutualFriend: mutual,
+    },
+    messages: finalMsgRows.map((m) => mapRawMessage(m, viewer.id)),
+  };
+}
+
+/** Loads messages for an already-known conversationId via flat SQL (1 RTT when unreadCount === 0). */
+export async function loadInitialMessagesByConversationId(
+  viewerId: string,
+  conversationId: string,
+  unreadCount: number
+): Promise<DirectMessageDTO[]> {
+  const now = new Date();
+  const [, rows] = await Promise.all([
+    unreadCount > 0
+      ? prisma.directMessage.updateMany({
+          where: {
+            conversationId,
+            recipientId: viewerId,
+            readAt: null,
+            deletedAt: null,
+          },
+          data: { readAt: now },
+        })
+      : Promise.resolve(null),
+    prisma.$queryRaw<RawMessageRow[]>`
+      SELECT
+        m."id",
+        m."conversationId",
+        m."senderId",
+        m."recipientId",
+        m."body",
+        m."imageUrl",
+        m."editedAt",
+        m."deletedAt",
+        m."readAt",
+        m."createdAt",
+        r."id" AS "replyToId",
+        r."senderId" AS "replyToSenderId",
+        r."body" AS "replyToBody",
+        r."deletedAt" AS "replyToDeletedAt"
+      FROM "DirectMessage" m
+      LEFT JOIN "DirectMessage" r ON r."id" = m."replyToId"
+      WHERE m."conversationId" = ${conversationId}
+      ORDER BY m."createdAt" ASC
+      LIMIT 100
+    `,
+  ]);
+
+  return rows.map((m) =>
+    mapRawMessage(
+      unreadCount > 0 && m.recipientId === viewerId && !m.readAt && !m.deletedAt
+        ? { ...m, readAt: now }
+        : m,
+      viewerId
+    )
+  );
+}
+
+interface RawOutgoingRow {
+  targetUserId: string;
+  targetSuspended: boolean;
+  displayName: string;
+  badge: string;
+  region: string | null;
+  href: string;
+  avatarUrl: string | null;
+}
+
+interface RawIncomingRow {
+  followerUserId: string;
+  suspended: boolean;
+  playerProfileId: string | null;
+  displayName: string | null;
+  primaryPosition: string | null;
+  playerRegion: string | null;
+  avatarUrl: string | null;
+  clubSlug: string | null;
+  clubName: string | null;
+  clubRegion: string | null;
+  clubCrestUrl: string | null;
+}
+
+interface RawConversationDirectoryRow {
+  conversationId: string;
+  lastMessageAt: Date | string;
+  peerUserId: string;
+  peerRole: string;
+  peerSuspended: boolean;
+  playerProfileId: string | null;
+  displayName: string | null;
+  primaryPosition: string | null;
+  playerRegion: string | null;
+  avatarUrl: string | null;
+  clubName: string | null;
+  clubSlug: string | null;
+  clubCrestUrl: string | null;
+  clubRegion: string | null;
+  latestBody: string | null;
+  latestImageUrl: string | null;
+  latestDeletedAt: Date | string | null;
+  latestCreatedAt: Date | string | null;
+  unreadCount: number | bigint;
+}
+
+/**
+ * Fetches mutual friends, follow-back candidates, and existing conversations
+ * in ONE parallel batch of flat SQL queries (eliminating 4-level Prisma waterfalls).
+ */
 export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
   friends: FriendConversationSummary[];
+  followBackCandidates: FollowBackCandidate[];
   totalUnread: number;
 }> {
   const viewerClubIds = viewer.clubs.map((c) => c.clubId);
 
-  const [outgoingFollows, incomingFollows, conversations, unreadCounts] =
-    await Promise.all([
-      prisma.follow.findMany({
-        where: { followerUserId: viewer.id },
-        include: {
-          playerProfile: {
-            select: {
-              id: true,
-              userId: true,
-              displayName: true,
-              primaryPosition: true,
-              region: true,
-              avatarUrl: true,
-              user: { select: { id: true, role: true, dateOfBirth: true, suspended: true } },
-            },
-          },
-          club: {
-            select: {
-              id: true,
-              slug: true,
-              name: true,
-              region: true,
-              crestUrl: true,
-              memberships: {
-                select: {
-                  user: { select: { id: true, role: true, dateOfBirth: true, suspended: true } },
-                },
-              },
-            },
-          },
-        },
-      }),
-      prisma.follow.findMany({
-        where: {
-          OR: [
-            ...(viewer.playerProfileId
-              ? [{ playerProfileId: viewer.playerProfileId }]
-              : []),
-            ...(viewerClubIds.length > 0 ? [{ clubId: { in: viewerClubIds } }] : []),
-          ],
-        },
-        select: { followerUserId: true },
-      }),
-      prisma.conversation.findMany({
-        where: {
-          OR: [{ userOneId: viewer.id }, { userTwoId: viewer.id }],
-        },
-        include: {
-          userOne: {
-            select: {
-              id: true,
-              role: true,
-              dateOfBirth: true,
-              suspended: true,
-              playerProfile: {
-                select: {
-                  id: true,
-                  displayName: true,
-                  primaryPosition: true,
-                  region: true,
-                  avatarUrl: true,
-                },
-              },
-              clubMemberships: {
-                take: 1,
-                include: {
-                  club: { select: { name: true, slug: true, crestUrl: true, region: true } },
-                },
-              },
-            },
-          },
-          userTwo: {
-            select: {
-              id: true,
-              role: true,
-              dateOfBirth: true,
-              suspended: true,
-              playerProfile: {
-                select: {
-                  id: true,
-                  displayName: true,
-                  primaryPosition: true,
-                  region: true,
-                  avatarUrl: true,
-                },
-              },
-              clubMemberships: {
-                take: 1,
-                include: {
-                  club: { select: { name: true, slug: true, crestUrl: true, region: true } },
-                },
-              },
-            },
-          },
-          messages: {
-            orderBy: { createdAt: "desc" },
-            take: 1,
-            select: {
-              body: true,
-              imageUrl: true,
-              deletedAt: true,
-              createdAt: true,
-            },
-          },
-        },
-        orderBy: { lastMessageAt: "desc" },
-      }),
-      prisma.directMessage.groupBy({
-        by: ["conversationId"],
-        where: {
-          recipientId: viewer.id,
-          readAt: null,
-          deletedAt: null,
-        },
-        _count: { _all: true },
-      }),
-    ]);
+  const incomingCondition =
+    viewer.playerProfileId && viewerClubIds.length > 0
+      ? Prisma.sql`(f."playerProfileId" = ${viewer.playerProfileId} OR f."clubId" IN (${Prisma.join(viewerClubIds)}))`
+      : viewer.playerProfileId
+        ? Prisma.sql`f."playerProfileId" = ${viewer.playerProfileId}`
+        : viewerClubIds.length > 0
+          ? Prisma.sql`f."clubId" IN (${Prisma.join(viewerClubIds)})`
+          : Prisma.sql`false`;
 
-  const followerSet = new Set(incomingFollows.map((f) => f.followerUserId));
-  const unreadMap = new Map(unreadCounts.map((u) => [u.conversationId, u._count._all]));
+  const [outgoingRows, incomingRows, conversationRows] = await Promise.all([
+    prisma.$queryRaw<RawOutgoingRow[]>`
+      SELECT
+        pp."userId" AS "targetUserId",
+        tu."suspended" AS "targetSuspended",
+        pp."displayName" AS "displayName",
+        pp."primaryPosition" AS "badge",
+        pp."region" AS "region",
+        ('/players/' || pp."id") AS "href",
+        pp."avatarUrl" AS "avatarUrl"
+      FROM "Follow" f
+      JOIN "PlayerProfile" pp ON pp."id" = f."playerProfileId"
+      JOIN "User" tu ON tu."id" = pp."userId"
+      WHERE f."followerUserId" = ${viewer.id} AND f."playerProfileId" IS NOT NULL
+
+      UNION ALL
+
+      SELECT
+        cm."userId" AS "targetUserId",
+        tu."suspended" AS "targetSuspended",
+        c."name" AS "displayName",
+        'Club' AS "badge",
+        c."region" AS "region",
+        ('/clubs/' || c."slug") AS "href",
+        c."crestUrl" AS "avatarUrl"
+      FROM "Follow" f
+      JOIN "Club" c ON c."id" = f."clubId"
+      JOIN "ClubMembership" cm ON cm."clubId" = c."id"
+      JOIN "User" tu ON tu."id" = cm."userId"
+      WHERE f."followerUserId" = ${viewer.id} AND f."clubId" IS NOT NULL
+    `,
+    prisma.$queryRaw<RawIncomingRow[]>`
+      SELECT
+        f."followerUserId",
+        u."suspended",
+        pp."id" AS "playerProfileId",
+        pp."displayName" AS "displayName",
+        pp."primaryPosition" AS "primaryPosition",
+        pp."region" AS "playerRegion",
+        pp."avatarUrl" AS "avatarUrl",
+        c."slug" AS "clubSlug",
+        c."name" AS "clubName",
+        c."region" AS "clubRegion",
+        c."crestUrl" AS "clubCrestUrl"
+      FROM "Follow" f
+      JOIN "User" u ON u."id" = f."followerUserId"
+      LEFT JOIN "PlayerProfile" pp ON pp."userId" = u."id"
+      LEFT JOIN LATERAL (
+        SELECT cl."slug", cl."name", cl."region", cl."crestUrl"
+        FROM "ClubMembership" cm
+        JOIN "Club" cl ON cl."id" = cm."clubId"
+        WHERE cm."userId" = u."id"
+        ORDER BY cm."createdAt" ASC
+        LIMIT 1
+      ) c ON true
+      WHERE ${incomingCondition}
+    `,
+    prisma.$queryRaw<RawConversationDirectoryRow[]>`
+      SELECT
+        conv."id" AS "conversationId",
+        conv."lastMessageAt",
+        peer."id" AS "peerUserId",
+        peer."role" AS "peerRole",
+        peer."suspended" AS "peerSuspended",
+        pp."id" AS "playerProfileId",
+        pp."displayName" AS "displayName",
+        pp."primaryPosition" AS "primaryPosition",
+        pp."region" AS "playerRegion",
+        pp."avatarUrl" AS "avatarUrl",
+        c."name" AS "clubName",
+        c."slug" AS "clubSlug",
+        c."crestUrl" AS "clubCrestUrl",
+        c."region" AS "clubRegion",
+        lm."body" AS "latestBody",
+        lm."imageUrl" AS "latestImageUrl",
+        lm."deletedAt" AS "latestDeletedAt",
+        lm."createdAt" AS "latestCreatedAt",
+        COALESCE(uc."cnt", 0) AS "unreadCount"
+      FROM "Conversation" conv
+      JOIN "User" peer ON peer."id" = CASE
+        WHEN conv."userOneId" = ${viewer.id} THEN conv."userTwoId"
+        ELSE conv."userOneId"
+      END
+      LEFT JOIN "PlayerProfile" pp ON pp."userId" = peer."id"
+      LEFT JOIN LATERAL (
+        SELECT cl."name", cl."slug", cl."crestUrl", cl."region"
+        FROM "ClubMembership" cm
+        JOIN "Club" cl ON cl."id" = cm."clubId"
+        WHERE cm."userId" = peer."id"
+        ORDER BY cm."createdAt" ASC
+        LIMIT 1
+      ) c ON true
+      LEFT JOIN LATERAL (
+        SELECT dm."body", dm."imageUrl", dm."deletedAt", dm."createdAt"
+        FROM "DirectMessage" dm
+        WHERE dm."conversationId" = conv."id"
+        ORDER BY dm."createdAt" DESC
+        LIMIT 1
+      ) lm ON true
+      LEFT JOIN LATERAL (
+        SELECT COUNT(*) AS "cnt"
+        FROM "DirectMessage" dm2
+        WHERE dm2."conversationId" = conv."id"
+          AND dm2."recipientId" = ${viewer.id}
+          AND dm2."readAt" IS NULL
+          AND dm2."deletedAt" IS NULL
+      ) uc ON true
+      WHERE conv."userOneId" = ${viewer.id} OR conv."userTwoId" = ${viewer.id}
+      ORDER BY conv."lastMessageAt" DESC
+    `,
+  ]);
+
+  const followerSet = new Set(incomingRows.map((f) => f.followerUserId));
   const entryMap = new Map<string, FriendConversationSummary>();
+  const outgoingUserSet = new Set<string>();
 
-  // Collect all mutual-follow adult friends
-  for (const follow of outgoingFollows) {
-    if (follow.playerProfile) {
-      const targetUser = follow.playerProfile.user;
-      if (
-        targetUser.id !== viewer.id &&
-        !targetUser.suspended &&
-        !isMinor(targetUser.dateOfBirth) &&
-        followerSet.has(targetUser.id)
-      ) {
-        entryMap.set(targetUser.id, {
-          friendUserId: targetUser.id,
-          displayName: follow.playerProfile.displayName,
-          badge: follow.playerProfile.primaryPosition,
-          region: follow.playerProfile.region,
-          href: `/players/${follow.playerProfile.id}`,
-          avatarUrl: follow.playerProfile.avatarUrl,
-          isMutualFriend: true,
-          conversationId: null,
-          lastMessagePreview: null,
-          lastMessageAt: null,
-          unreadCount: 0,
-        });
-      }
-    } else if (follow.club) {
-      for (const m of follow.club.memberships) {
-        const targetUser = m.user;
-        if (
-          targetUser.id !== viewer.id &&
-          !targetUser.suspended &&
-          !isMinor(targetUser.dateOfBirth) &&
-          followerSet.has(targetUser.id)
-        ) {
-          entryMap.set(targetUser.id, {
-            friendUserId: targetUser.id,
-            displayName: follow.club.name,
-            badge: "Club",
-            region: follow.club.region,
-            href: `/clubs/${follow.club.slug}`,
-            avatarUrl: follow.club.crestUrl,
-            isMutualFriend: true,
-            conversationId: null,
-            lastMessagePreview: null,
-            lastMessageAt: null,
-            unreadCount: 0,
-          });
-        }
-      }
+  for (const row of outgoingRows) {
+    outgoingUserSet.add(row.targetUserId);
+    if (
+      row.targetUserId !== viewer.id &&
+      !row.targetSuspended &&
+      followerSet.has(row.targetUserId)
+    ) {
+      entryMap.set(row.targetUserId, {
+        friendUserId: row.targetUserId,
+        displayName: row.displayName,
+        badge: row.badge,
+        region: row.region,
+        href: row.href,
+        avatarUrl: row.avatarUrl,
+        isMutualFriend: true,
+        conversationId: null,
+        lastMessagePreview: null,
+        lastMessageAt: null,
+        unreadCount: 0,
+      });
     }
   }
 
-  // Merge existing conversations (including read-only history if someone later unfollowed)
-  for (const conv of conversations) {
-    const peer = conv.userOneId === viewer.id ? conv.userTwo : conv.userOne;
-    if (peer.suspended || isMinor(peer.dateOfBirth)) continue;
+  for (const conv of conversationRows) {
+    if (conv.peerSuspended) continue;
 
-    const latest = conv.messages[0];
-    const preview = latest
-      ? latest.deletedAt
+    const hasLatest = Boolean(conv.latestCreatedAt);
+    const preview = hasLatest
+      ? conv.latestDeletedAt
         ? "Message deleted"
-        : latest.body || (latest.imageUrl ? "Sent a photo" : null)
+        : conv.latestBody || (conv.latestImageUrl ? "Sent a photo" : null)
       : null;
 
-    const existing = entryMap.get(peer.id);
-    const identity = resolvePublicAuthorIdentity(peer);
-    const unreadCount = unreadMap.get(conv.id) ?? 0;
+    const existing = entryMap.get(conv.peerUserId);
+    const identity = resolvePublicAuthorIdentity({
+      role: conv.peerRole,
+      playerProfile: conv.playerProfileId
+        ? {
+            id: conv.playerProfileId,
+            displayName: conv.displayName ?? "Player",
+            primaryPosition: conv.primaryPosition ?? "",
+            avatarUrl: conv.avatarUrl,
+          }
+        : null,
+      clubMemberships: conv.clubName
+        ? [
+            {
+              club: {
+                name: conv.clubName,
+                slug: conv.clubSlug ?? "",
+                crestUrl: conv.clubCrestUrl,
+              },
+            },
+          ]
+        : [],
+    });
 
-    entryMap.set(peer.id, {
-      friendUserId: peer.id,
+    const latestTs = conv.latestCreatedAt
+      ? toDateRequired(conv.latestCreatedAt).toISOString()
+      : toDateRequired(conv.lastMessageAt).toISOString();
+
+    entryMap.set(conv.peerUserId, {
+      friendUserId: conv.peerUserId,
       displayName: existing?.displayName ?? identity.authorName,
       badge: existing?.badge ?? identity.authorBadge,
-      region:
-        existing?.region ??
-        peer.playerProfile?.region ??
-        peer.clubMemberships[0]?.club.region ??
-        null,
+      region: existing?.region ?? conv.playerRegion ?? conv.clubRegion ?? null,
       href: existing?.href ?? identity.authorHref,
       avatarUrl: existing?.avatarUrl ?? identity.authorAvatarUrl,
       isMutualFriend: Boolean(existing?.isMutualFriend),
-      conversationId: conv.id,
+      conversationId: conv.conversationId,
       lastMessagePreview: preview,
-      lastMessageAt: latest
-        ? latest.createdAt.toISOString()
-        : conv.lastMessageAt.toISOString(),
-      unreadCount,
+      lastMessageAt: latestTs,
+      unreadCount: Number(conv.unreadCount ?? 0),
     });
+  }
+
+  const candidateMap = new Map<string, FollowBackCandidate>();
+  for (const inc of incomingRows) {
+    if (
+      inc.followerUserId === viewer.id ||
+      inc.suspended ||
+      outgoingUserSet.has(inc.followerUserId) ||
+      entryMap.has(inc.followerUserId) ||
+      candidateMap.has(inc.followerUserId)
+    ) {
+      continue;
+    }
+
+    if (inc.playerProfileId) {
+      candidateMap.set(inc.followerUserId, {
+        userId: inc.followerUserId,
+        displayName: inc.displayName ?? "Player",
+        badge: inc.primaryPosition ?? "Player",
+        region: inc.playerRegion,
+        avatarUrl: inc.avatarUrl,
+        followEndpoint: `/api/players/${inc.playerProfileId}/follow`,
+      });
+    } else if (inc.clubSlug && inc.clubName) {
+      candidateMap.set(inc.followerUserId, {
+        userId: inc.followerUserId,
+        displayName: inc.clubName,
+        badge: "Club",
+        region: inc.clubRegion,
+        avatarUrl: inc.clubCrestUrl,
+        followEndpoint: `/api/clubs/${inc.clubSlug}/follow`,
+      });
+    }
   }
 
   const friends = Array.from(entryMap.values()).sort((a, b) => {
@@ -424,5 +815,9 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
   });
 
   const totalUnread = friends.reduce((sum, f) => sum + f.unreadCount, 0);
-  return { friends, totalUnread };
+  return {
+    friends,
+    followBackCandidates: Array.from(candidateMap.values()),
+    totalUnread,
+  };
 }

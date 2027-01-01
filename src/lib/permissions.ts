@@ -134,10 +134,16 @@ export function canCommentOnFeedPost(user: SessionUser | null): PermissionResult
   return { allowed: true, status: 200 };
 }
 
-/** Only adult non-suspended profiles may be followed, and users cannot follow themselves. */
+/** Non-suspended authenticated users may follow eligible player profiles, except themselves. */
 export function canFollowPlayer(
   user: SessionUser | null,
-  target: { userId: string; suspended: boolean; dateOfBirth: Date }
+  target: {
+    userId: string;
+    suspended: boolean;
+    dateOfBirth: Date;
+    consentStatus?: string;
+    followsViewer?: boolean;
+  }
 ): PermissionResult {
   const auth = requireAuthenticated(user);
   if (!auth.allowed || !user) return auth;
@@ -150,11 +156,16 @@ export function canFollowPlayer(
     return { allowed: false, status: 403, reason: "You cannot follow yourself" };
   }
 
-  if (isMinor(target.dateOfBirth)) {
+  if (
+    isMinor(target.dateOfBirth) &&
+    target.consentStatus &&
+    target.consentStatus !== "APPROVED" &&
+    !target.followsViewer
+  ) {
     return {
       allowed: false,
       status: 403,
-      reason: "Under-18 player profiles cannot be followed",
+      reason: "Player profile is not available to follow yet",
     };
   }
 
@@ -226,26 +237,15 @@ export function canEditFeedPost(
   };
 }
 
-/** Direct messaging is strictly restricted to authenticated non-suspended users aged 18+. */
+/** Direct messaging is available to all authenticated non-suspended accounts. */
 export function canAccessDirectMessages(user: SessionUser | null): PermissionResult {
-  const auth = requireAuthenticated(user);
-  if (!auth.allowed || !user) return auth;
-
-  if (isMinor(user.dateOfBirth)) {
-    return {
-      allowed: false,
-      status: 403,
-      reason: "Private messaging is not permitted for under-18 accounts.",
-    };
-  }
-
-  return { allowed: true, status: 200 };
+  return requireAuthenticated(user);
 }
 
-/** Mutual adult friends (both follow each other and both are 18+) may message each other. */
+/** Mutual friends (both follow each other) may message each other. */
 export function canMessageFriend(
   sender: SessionUser | null,
-  recipient: { id: string; suspended: boolean; dateOfBirth: Date },
+  recipient: { id: string; suspended: boolean; dateOfBirth?: Date },
   areMutualFriends: boolean
 ): PermissionResult {
   const senderPerm = canAccessDirectMessages(sender);
@@ -257,14 +257,6 @@ export function canMessageFriend(
 
   if (sender.id === recipient.id) {
     return { allowed: false, status: 403, reason: "You cannot send a direct message to yourself" };
-  }
-
-  if (isMinor(recipient.dateOfBirth)) {
-    return {
-      allowed: false,
-      status: 403,
-      reason: "Private messaging with under-18 accounts is strictly prohibited.",
-    };
   }
 
   if (!areMutualFriends) {

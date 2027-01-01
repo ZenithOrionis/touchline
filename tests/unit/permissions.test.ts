@@ -114,22 +114,41 @@ describe("Server permission enforcement", () => {
     expect(canCommentOnFeedPost(makeClubAdmin("PENDING")).allowed).toBe(true);
   });
 
-  it("allows following adult players but blocks following minors or self", () => {
+  it("allows following eligible players and blocks following pending minors or self", () => {
     const viewer = makeClubAdmin("VERIFIED");
     expect(
       canFollowPlayer(viewer, {
         userId: "adult-user",
         suspended: false,
         dateOfBirth: new Date("2001-01-01T00:00:00Z"),
+        consentStatus: "NOT_REQUIRED",
       }).allowed
     ).toBe(true);
     expect(
       canFollowPlayer(viewer, {
-        userId: "minor-user",
+        userId: "minor-approved",
         suspended: false,
         dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+        consentStatus: "APPROVED",
+      }).allowed
+    ).toBe(true);
+    expect(
+      canFollowPlayer(viewer, {
+        userId: "minor-pending",
+        suspended: false,
+        dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+        consentStatus: "PENDING",
       }).allowed
     ).toBe(false);
+    expect(
+      canFollowPlayer(viewer, {
+        userId: "minor-pending-follower",
+        suspended: false,
+        dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+        consentStatus: "PENDING",
+        followsViewer: true,
+      }).allowed
+    ).toBe(true);
     expect(
       canFollowPlayer(viewer, {
         userId: viewer.id,
@@ -187,7 +206,7 @@ describe("Server permission enforcement", () => {
     expect(canEditFeedPost(owner, post).allowed).toBe(true);
   });
 
-  it("enforces safeguarding and mutual-follow friendship rules for direct messages", () => {
+  it("allows adults and minors to access direct messages when mutual friends, blocking non-mutual, self, and unauthenticated", () => {
     const adultA = makeClubAdmin("VERIFIED");
     const adultB = {
       id: "adult-b",
@@ -207,14 +226,17 @@ describe("Server permission enforcement", () => {
     };
 
     expect(canAccessDirectMessages(null).allowed).toBe(false);
-    expect(canAccessDirectMessages(minorSession).allowed).toBe(false);
+    expect(canAccessDirectMessages(minorSession).allowed).toBe(true);
     expect(canAccessDirectMessages(adultA).allowed).toBe(true);
 
-    // Block minors in either direction, block non-mutual follows, block self-DM
-    expect(canMessageFriend(minorSession, adultB, true).allowed).toBe(false);
-    expect(canMessageFriend(adultA, minorUser, true).allowed).toBe(false);
+    // Minors and adults can message mutual friends; non-mutual, suspended, and self-DM are blocked
+    expect(canMessageFriend(minorSession, adultB, true).allowed).toBe(true);
+    expect(canMessageFriend(adultA, minorUser, true).allowed).toBe(true);
+    expect(canMessageFriend(minorSession, minorUser, true).allowed).toBe(true);
     expect(canMessageFriend(adultA, adultB, false).allowed).toBe(false);
+    expect(canMessageFriend(minorSession, adultB, false).allowed).toBe(false);
     expect(canMessageFriend(adultA, { ...adultB, id: adultA.id }, true).allowed).toBe(false);
+    expect(canMessageFriend(adultA, { ...adultB, suspended: true }, true).allowed).toBe(false);
     expect(canMessageFriend(adultA, adultB, true).allowed).toBe(true);
   });
 

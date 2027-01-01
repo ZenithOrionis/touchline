@@ -15,6 +15,7 @@ export async function POST(
     }
 
     const { id: playerProfileId } = await context.params;
+    const viewerClubIds = user.clubs.map((c) => c.clubId);
     const profile = await prisma.playerProfile.findUnique({
       where: { id: playerProfileId },
       include: {
@@ -26,10 +27,29 @@ export async function POST(
       return NextResponse.json({ error: "Player not found" }, { status: 404 });
     }
 
+    let followsViewer = false;
+    if (profile.consentStatus !== "APPROVED") {
+      const directFollow = await prisma.follow.findFirst({
+        where: {
+          followerUserId: profile.user.id,
+          OR: [
+            ...(user.playerProfileId
+              ? [{ playerProfileId: user.playerProfileId }]
+              : []),
+            ...(viewerClubIds.length > 0 ? [{ clubId: { in: viewerClubIds } }] : []),
+          ],
+        },
+        select: { id: true },
+      });
+      followsViewer = Boolean(directFollow);
+    }
+
     const perm = canFollowPlayer(user, {
       userId: profile.user.id,
       suspended: profile.user.suspended,
       dateOfBirth: profile.user.dateOfBirth,
+      consentStatus: profile.consentStatus,
+      followsViewer,
     });
     if (!perm.allowed) {
       return NextResponse.json({ error: perm.reason }, { status: perm.status });
