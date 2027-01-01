@@ -3,6 +3,7 @@ import {
   canAccessAdminQueue,
   canCommentOnFeedPost,
   canCreateOrEditTrial,
+  canFollowPlayer,
   canManageClubApplicants,
   canPublishFeedPost,
   canSearchPlayers,
@@ -107,6 +108,31 @@ describe("Server permission enforcement", () => {
     expect(canCommentOnFeedPost(minorPlayer).allowed).toBe(false);
     expect(canCommentOnFeedPost(adultPlayer).allowed).toBe(true);
     expect(canCommentOnFeedPost(makeClubAdmin("PENDING")).allowed).toBe(true);
+  });
+
+  it("allows following adult players but blocks following minors or self", () => {
+    const viewer = makeClubAdmin("VERIFIED");
+    expect(
+      canFollowPlayer(viewer, {
+        userId: "adult-user",
+        suspended: false,
+        dateOfBirth: new Date("2001-01-01T00:00:00Z"),
+      }).allowed
+    ).toBe(true);
+    expect(
+      canFollowPlayer(viewer, {
+        userId: "minor-user",
+        suspended: false,
+        dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+      }).allowed
+    ).toBe(false);
+    expect(
+      canFollowPlayer(viewer, {
+        userId: viewer.id,
+        suspended: false,
+        dateOfBirth: new Date("1990-01-01T00:00:00Z"),
+      }).allowed
+    ).toBe(false);
   });
 
   it("restricts admin queue to PLATFORM_ADMIN", () => {

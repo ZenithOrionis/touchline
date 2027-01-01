@@ -32,7 +32,13 @@ export function FollowClubButton({
       if (res.ok) {
         const data = await res.json();
         setFollowing(data.following);
-        setCount((prev) => (data.following ? prev + 1 : Math.max(0, prev - 1)));
+        setCount((prev) =>
+          typeof data.followerCount === "number"
+            ? data.followerCount
+            : data.following
+              ? prev + 1
+              : Math.max(0, prev - 1)
+        );
         router.refresh();
       }
     } finally {

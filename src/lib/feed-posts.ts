@@ -20,6 +20,8 @@ export interface FeedPostItem {
   videoUrl: string | null;
   createdAt: string;
   isClub: boolean;
+  authorClubId: string | null;
+  authorPlayerProfileId: string | null;
   authorName: string;
   authorBadge: string;
   authorHref: string | null;
@@ -28,6 +30,32 @@ export interface FeedPostItem {
   likedByMe: boolean;
   commentCount: number;
   comments: FeedCommentItem[];
+}
+
+export interface ViewerAuthorIdentity {
+  authorName: string;
+  authorBadge: string;
+  authorHref: string | null;
+  authorAvatarUrl: string | null;
+}
+
+export interface DiscoverPlayerOption {
+  id: string;
+  displayName: string;
+  primaryPosition: string;
+  region: string;
+  avatarUrl: string | null;
+  followerCount: number;
+  isFollowing: boolean;
+}
+
+export interface SuggestedClubOption {
+  id: string;
+  slug: string;
+  name: string;
+  region: string;
+  followerCount: number;
+  isFollowing: boolean;
 }
 
 export const COMMENT_USER_INCLUDE = {
@@ -57,6 +85,55 @@ export const COMMENT_USER_INCLUDE = {
   },
 } as const;
 
+export function resolvePublicAuthorIdentity(user: {
+  role: string;
+  playerProfile: {
+    id: string;
+    displayName: string;
+    primaryPosition: string;
+    avatarUrl: string | null;
+  } | null;
+  clubMemberships: Array<{
+    club: { name: string; slug: string; crestUrl: string | null };
+  }>;
+}): ViewerAuthorIdentity {
+  const club = user.clubMemberships[0]?.club;
+  if (user.role === "CLUB_ADMIN" && club) {
+    return {
+      authorName: club.name,
+      authorBadge: "Club",
+      authorHref: `/clubs/${club.slug}`,
+      authorAvatarUrl: club.crestUrl,
+    };
+  }
+
+  if (user.role === "PLAYER" && user.playerProfile) {
+    const p = user.playerProfile;
+    return {
+      authorName: p.displayName,
+      authorBadge: p.primaryPosition,
+      authorHref: `/players/${p.id}`,
+      authorAvatarUrl: p.avatarUrl,
+    };
+  }
+
+  if (user.role === "PLATFORM_ADMIN") {
+    return {
+      authorName: "Touchline Admin",
+      authorBadge: "Admin",
+      authorHref: null,
+      authorAvatarUrl: null,
+    };
+  }
+
+  return {
+    authorName: "Parent / Guardian",
+    authorBadge: "Guardian",
+    authorHref: null,
+    authorAvatarUrl: null,
+  };
+}
+
 export function serializeComment(
   comment: {
     id: string;
@@ -84,61 +161,15 @@ export function serializeComment(
     return null;
   }
 
-  const canDelete = Boolean(
-    viewer && (viewer.id === comment.user.id || viewer.role === "PLATFORM_ADMIN")
-  );
-
-  const club = comment.user.clubMemberships[0]?.club;
-  if (comment.user.role === "CLUB_ADMIN" && club) {
-    return {
-      id: comment.id,
-      body: comment.body,
-      createdAt: comment.createdAt.toISOString(),
-      authorName: club.name,
-      authorBadge: "Club",
-      authorHref: `/clubs/${club.slug}`,
-      authorAvatarUrl: club.crestUrl,
-      canDelete,
-    };
-  }
-
-  if (comment.user.role === "PLAYER" && comment.user.playerProfile) {
-    const p = comment.user.playerProfile;
-    return {
-      id: comment.id,
-      body: comment.body,
-      createdAt: comment.createdAt.toISOString(),
-      authorName: p.displayName,
-      authorBadge: p.primaryPosition,
-      authorHref: `/players/${p.id}`,
-      authorAvatarUrl: p.avatarUrl,
-      canDelete,
-    };
-  }
-
-  if (comment.user.role === "PLATFORM_ADMIN") {
-    return {
-      id: comment.id,
-      body: comment.body,
-      createdAt: comment.createdAt.toISOString(),
-      authorName: "Touchline Admin",
-      authorBadge: "Admin",
-      authorHref: null,
-      authorAvatarUrl: null,
-      canDelete,
-    };
-  }
-
-  // Guardian accounts never expose personal details on public threads
+  const identity = resolvePublicAuthorIdentity(comment.user);
   return {
     id: comment.id,
     body: comment.body,
     createdAt: comment.createdAt.toISOString(),
-    authorName: "Parent / Guardian",
-    authorBadge: "Guardian",
-    authorHref: null,
-    authorAvatarUrl: null,
-    canDelete,
+    ...identity,
+    canDelete: Boolean(
+      viewer && (viewer.id === comment.user.id || viewer.role === "PLATFORM_ADMIN")
+    ),
   };
 }
 
@@ -174,16 +205,126 @@ export async function loadVisibleFeedPost(postId: string) {
   return post;
 }
 
+export function serializeFeedPost(
+  post: {
+    id: string;
+    body: string;
+    imageUrl: string | null;
+    videoUrl: string | null;
+    createdAt: Date;
+    clubId: string | null;
+    playerProfileId: string | null;
+    club: { id: string; name: string; slug: string; crestUrl: string | null } | null;
+    playerProfile: {
+      id: string;
+      displayName: string;
+      primaryPosition: string;
+      avatarUrl: string | null;
+      user: { dateOfBirth: Date };
+    } | null;
+    _count: { likes: number; comments: number };
+    likes: Array<{ id: string }>;
+    comments: Array<{
+      id: string;
+      body: string;
+      createdAt: Date;
+      user: {
+        id: string;
+        role: string;
+        dateOfBirth: Date;
+        suspended: boolean;
+        playerProfile: {
+          id: string;
+          displayName: string;
+          primaryPosition: string;
+          avatarUrl: string | null;
+        } | null;
+        clubMemberships: Array<{
+          club: { name: string; slug: string; crestUrl: string | null };
+        }>;
+      };
+    }>;
+  },
+  viewer: SessionUser
+): FeedPostItem {
+  const isClub = Boolean(post.club);
+  const comments = post.comments
+    .map((c) => serializeComment(c, viewer))
+    .filter((c): c is FeedCommentItem => c !== null);
+
+  return {
+    id: post.id,
+    body: post.body,
+    imageUrl: post.imageUrl,
+    videoUrl: post.videoUrl,
+    createdAt: post.createdAt.toISOString(),
+    isClub,
+    authorClubId: post.clubId,
+    authorPlayerProfileId: post.playerProfileId,
+    authorName: isClub
+      ? post.club?.name ?? "Club"
+      : post.playerProfile?.displayName ?? "Player",
+    authorBadge: isClub
+      ? "Followed Club"
+      : post.playerProfile?.primaryPosition ?? "Player",
+    authorHref:
+      isClub && post.club
+        ? `/clubs/${post.club.slug}`
+        : post.playerProfile
+          ? `/players/${post.playerProfile.id}`
+          : null,
+    authorAvatarUrl: post.club?.crestUrl ?? post.playerProfile?.avatarUrl ?? null,
+    likeCount: post._count.likes,
+    likedByMe: post.likes.length > 0,
+    commentCount: comments.length,
+    comments,
+  };
+}
+
+export async function getViewerAuthorIdentity(
+  viewer: SessionUser
+): Promise<ViewerAuthorIdentity> {
+  const user = await prisma.user.findUnique({
+    where: { id: viewer.id },
+    select: {
+      role: true,
+      playerProfile: {
+        select: { id: true, displayName: true, primaryPosition: true, avatarUrl: true },
+      },
+      clubMemberships: {
+        take: 1,
+        include: { club: { select: { name: true, slug: true, crestUrl: true } } },
+      },
+    },
+  });
+
+  if (!user) {
+    return {
+      authorName: "Touchline User",
+      authorBadge: "Member",
+      authorHref: null,
+      authorAvatarUrl: null,
+    };
+  }
+
+  return resolvePublicAuthorIdentity(user);
+}
+
 export async function fetchFeedPostsForUser(
   viewer: SessionUser,
-  followedClubIds: string[]
+  followedClubIds: string[],
+  followedPlayerIds: string[] = []
 ): Promise<FeedPostItem[]> {
+  const visiblePlayerCondition = { playerProfileId: { not: null } };
   const posts = await prisma.post.findMany({
     where: {
       author: { suspended: false },
       OR: [
         ...(followedClubIds.length > 0 ? [{ clubId: { in: followedClubIds } }] : []),
-        { playerProfileId: { not: null } },
+        ...(followedPlayerIds.length > 0
+          ? [{ playerProfileId: { in: followedPlayerIds } }]
+          : []),
+        visiblePlayerCondition,
       ],
     },
     include: {
@@ -204,42 +345,54 @@ export async function fetchFeedPostsForUser(
       },
     },
     orderBy: { createdAt: "desc" },
-    take: 40,
+    take: 50,
   });
 
   const items: FeedPostItem[] = [];
   for (const post of posts) {
     if (!isPostVisibleInFeed(post)) continue;
-    const isClub = Boolean(post.club);
-    const comments = post.comments
-      .map((c) => serializeComment(c, viewer))
-      .filter((c): c is FeedCommentItem => c !== null);
-
-    items.push({
-      id: post.id,
-      body: post.body,
-      imageUrl: post.imageUrl,
-      videoUrl: post.videoUrl,
-      createdAt: post.createdAt.toISOString(),
-      isClub,
-      authorName: isClub
-        ? post.club?.name ?? "Club"
-        : post.playerProfile?.displayName ?? "Player",
-      authorBadge: isClub
-        ? "Followed Club"
-        : post.playerProfile?.primaryPosition ?? "Player",
-      authorHref: isClub && post.club
-        ? `/clubs/${post.club.slug}`
-        : post.playerProfile
-          ? `/players/${post.playerProfile.id}`
-          : null,
-      authorAvatarUrl: post.club?.crestUrl ?? post.playerProfile?.avatarUrl ?? null,
-      likeCount: post._count.likes,
-      likedByMe: post.likes.length > 0,
-      commentCount: comments.length,
-      comments,
-    });
+    items.push(serializeFeedPost(post, viewer));
   }
 
   return items;
+}
+
+/** Loads discoverable public adult players (never minors or the viewer themselves) for feed following. */
+export async function fetchDiscoverAdultPlayers(
+  viewer: SessionUser,
+  followedPlayerIds: string[]
+): Promise<DiscoverPlayerOption[]> {
+  const adultCutoff = new Date();
+  adultCutoff.setUTCFullYear(adultCutoff.getUTCFullYear() - 18);
+
+  const profiles = await prisma.playerProfile.findMany({
+    where: {
+      userId: { not: viewer.id },
+      user: {
+        suspended: false,
+        dateOfBirth: { lte: adultCutoff },
+      },
+    },
+    include: {
+      user: { select: { dateOfBirth: true } },
+      _count: { select: { followers: true } },
+    },
+    orderBy: { updatedAt: "desc" },
+    take: 20,
+  });
+
+  const followedSet = new Set(followedPlayerIds);
+
+  return profiles
+    .filter((p) => !isMinor(p.user.dateOfBirth))
+    .slice(0, 8)
+    .map((p) => ({
+      id: p.id,
+      displayName: p.displayName,
+      primaryPosition: p.primaryPosition,
+      region: p.region,
+      avatarUrl: p.avatarUrl,
+      followerCount: p._count.followers,
+      isFollowing: followedSet.has(p.id),
+    }));
 }

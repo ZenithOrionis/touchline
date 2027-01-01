@@ -504,7 +504,7 @@ export function PlayerProfileEditClient({
                       <img
                         src={item.imageUrl}
                         alt={item.title}
-                        className="mt-2 h-auto w-auto max-h-48 max-w-full rounded-md border object-contain"
+                        className="mt-2 block h-auto w-auto max-h-48 max-w-full rounded-md border"
                       />
                     )}
                   </div>
@@ -557,7 +557,7 @@ export function PlayerProfileEditClient({
                   <img
                     src={achImageUrl}
                     alt="Achievement upload preview"
-                    className="mt-2 h-auto w-auto max-h-48 max-w-full rounded-md border object-contain"
+                    className="mt-2 block h-auto w-auto max-h-48 max-w-full rounded-md border"
                   />
                 )}
               </div>

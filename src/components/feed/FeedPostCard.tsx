@@ -2,7 +2,7 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { Check, Heart, MessageCircle, Share2, Trash2, Video } from "lucide-react";
+import { Check, Heart, MessageCircle, Share2, Trash2, UserCheck, UserPlus, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent } from "@/components/ui/card";
@@ -10,65 +10,117 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { ReportDialog } from "@/components/shared/ReportDialog";
 import { formatDateShort } from "@/lib/utils";
-import type { FeedCommentItem, FeedPostItem } from "@/lib/feed-posts";
+import type { FeedCommentItem, FeedPostItem, ViewerAuthorIdentity } from "@/lib/feed-posts";
 
 export function FeedPostCard({
   post,
   canComment,
+  viewerIdentity,
+  viewerPlayerProfileId,
+  isFollowingAuthor = false,
+  onToggleFollowPlayer,
+  onPostUpdated,
 }: {
   post: FeedPostItem;
   canComment: boolean;
+  viewerIdentity: ViewerAuthorIdentity;
+  viewerPlayerProfileId: string | null;
+  isFollowingAuthor?: boolean;
+  onToggleFollowPlayer?: (playerProfileId: string) => Promise<void>;
+  onPostUpdated?: (updated: FeedPostItem) => void;
 }) {
   const [liked, setLiked] = React.useState(post.likedByMe);
   const [likeCount, setLikeCount] = React.useState(post.likeCount);
-  const [liking, setLiking] = React.useState(false);
+  const likeSeqRef = React.useRef(0);
 
   const [comments, setComments] = React.useState<FeedCommentItem[]>(post.comments);
   const [showComments, setShowComments] = React.useState(post.comments.length > 0);
   const [commentText, setCommentText] = React.useState("");
-  const [submittingComment, setSubmittingComment] = React.useState(false);
   const [deletingCommentId, setDeletingCommentId] = React.useState<string | null>(null);
+  const [followingBusy, setFollowingBusy] = React.useState(false);
 
   const [copied, setCopied] = React.useState(false);
   const [error, setError] = React.useState<string | null>(null);
 
+  // Sync local state whenever server props refresh
+  React.useEffect(() => {
+    setLiked(post.likedByMe);
+    setLikeCount(post.likeCount);
+    setComments(post.comments);
+  }, [post.id, post.likedByMe, post.likeCount, post.comments]);
+
   async function handleToggleLike() {
-    if (liking) return;
+    const reqSeq = ++likeSeqRef.current;
     const prevLiked = liked;
     const prevCount = likeCount;
+    const nextLiked = !prevLiked;
+    const nextCount = nextLiked ? prevCount + 1 : Math.max(0, prevCount - 1);
+
     setError(null);
-    setLiked(!prevLiked);
-    setLikeCount(prevLiked ? Math.max(0, prevCount - 1) : prevCount + 1);
-    setLiking(true);
+    setLiked(nextLiked);
+    setLikeCount(nextCount);
+    onPostUpdated?.({
+      ...post,
+      likedByMe: nextLiked,
+      likeCount: nextCount,
+      comments,
+      commentCount: comments.length,
+    });
 
     try {
       const res = await fetch(`/api/posts/${post.id}/like`, { method: "POST" });
       const data = await res.json();
+      if (reqSeq !== likeSeqRef.current) return;
+
       if (!res.ok) {
         setLiked(prevLiked);
         setLikeCount(prevCount);
         setError(data.error ?? "Could not update like");
         return;
       }
-      setLiked(Boolean(data.liked));
-      if (typeof data.likeCount === "number") {
-        setLikeCount(data.likeCount);
-      }
+
+      const confirmedLiked = Boolean(data.liked);
+      const confirmedCount =
+        typeof data.likeCount === "number" ? data.likeCount : nextCount;
+      setLiked(confirmedLiked);
+      setLikeCount(confirmedCount);
+      onPostUpdated?.({
+        ...post,
+        likedByMe: confirmedLiked,
+        likeCount: confirmedCount,
+        comments,
+        commentCount: comments.length,
+      });
     } catch {
+      if (reqSeq !== likeSeqRef.current) return;
       setLiked(prevLiked);
       setLikeCount(prevCount);
       setError("Network error updating like");
-    } finally {
-      setLiking(false);
     }
   }
 
   async function handleAddComment(e: React.FormEvent) {
     e.preventDefault();
     const trimmed = commentText.trim();
-    if (!trimmed || submittingComment) return;
+    if (!trimmed) return;
+
+    const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 7)}`;
+    const optimisticComment: FeedCommentItem = {
+      id: tempId,
+      body: trimmed,
+      createdAt: new Date().toISOString(),
+      authorName: viewerIdentity.authorName,
+      authorBadge: viewerIdentity.authorBadge,
+      authorHref: viewerIdentity.authorHref,
+      authorAvatarUrl: viewerIdentity.authorAvatarUrl,
+      canDelete: true,
+    };
+
     setError(null);
-    setSubmittingComment(true);
+    setCommentText("");
+    setShowComments(true);
+    const optimisticList = [...comments, optimisticComment];
+    setComments(optimisticList);
 
     try {
       const res = await fetch(`/api/posts/${post.id}/comments`, {
@@ -78,36 +130,61 @@ export function FeedPostCard({
       });
       const data = await res.json();
       if (!res.ok) {
+        setComments((prev) => prev.filter((c) => c.id !== tempId));
+        setCommentText(trimmed);
         setError(data.error ?? "Could not post comment");
         return;
       }
-      if (data.comment) {
-        setComments((prev) => [...prev, data.comment as FeedCommentItem]);
-      }
-      setCommentText("");
-      setShowComments(true);
+
+      const confirmed = data.comment as FeedCommentItem | null;
+      setComments((prev) => {
+        const replaced = confirmed
+          ? prev.map((c) => (c.id === tempId ? confirmed : c))
+          : prev;
+        onPostUpdated?.({
+          ...post,
+          likedByMe: liked,
+          likeCount,
+          comments: replaced,
+          commentCount: replaced.length,
+        });
+        return replaced;
+      });
     } catch {
+      setComments((prev) => prev.filter((c) => c.id !== tempId));
+      setCommentText(trimmed);
       setError("Network error posting comment");
-    } finally {
-      setSubmittingComment(false);
     }
   }
 
   async function handleDeleteComment(commentId: string) {
-    if (deletingCommentId) return;
+    if (deletingCommentId || commentId.startsWith("temp-")) return;
+    const prevComments = comments;
+    const nextComments = prevComments.filter((c) => c.id !== commentId);
+
     setError(null);
     setDeletingCommentId(commentId);
+    setComments(nextComments);
+
     try {
       const res = await fetch(`/api/posts/${post.id}/comments/${commentId}`, {
         method: "DELETE",
       });
       const data = await res.json();
       if (!res.ok) {
+        setComments(prevComments);
         setError(data.error ?? "Could not delete comment");
         return;
       }
-      setComments((prev) => prev.filter((c) => c.id !== commentId));
+      onPostUpdated?.({
+        ...post,
+        likedByMe: liked,
+        likeCount,
+        comments: nextComments,
+        commentCount: nextComments.length,
+      });
     } catch {
+      setComments(prevComments);
       setError("Network error deleting comment");
     } finally {
       setDeletingCommentId(null);
@@ -131,7 +208,6 @@ export function FeedPostCard({
         if (err instanceof Error && err.name === "AbortError") {
           return;
         }
-        // Fall through to clipboard copy if Web Share is unavailable or fails
       }
     }
 
@@ -144,31 +220,69 @@ export function FeedPostCard({
     }
   }
 
+  const canFollowPostAuthor =
+    !post.isClub &&
+    Boolean(post.authorPlayerProfileId) &&
+    post.authorPlayerProfileId !== viewerPlayerProfileId &&
+    Boolean(onToggleFollowPlayer);
+
   return (
     <Card id={`post-${post.id}`} className="scroll-mt-24">
       <CardContent className="p-5 space-y-3">
         <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3">
+          <div className="flex items-center gap-3 min-w-0">
             {post.authorAvatarUrl && (
               <img
                 src={post.authorAvatarUrl}
                 alt=""
-                className="h-10 w-10 rounded-lg border object-cover object-top"
+                className="h-10 w-10 shrink-0 rounded-lg border object-cover object-top"
               />
             )}
-            <div>
-              {post.authorHref ? (
-                <Link
-                  href={post.authorHref}
-                  className="font-display text-lg font-bold text-pitch-900 hover:underline"
-                >
-                  {post.authorName}
-                </Link>
-              ) : (
-                <span className="font-display text-lg font-bold text-pitch-900">
-                  {post.authorName}
-                </span>
-              )}
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                {post.authorHref ? (
+                  <Link
+                    href={post.authorHref}
+                    className="font-display text-lg font-bold text-pitch-900 hover:underline"
+                  >
+                    {post.authorName}
+                  </Link>
+                ) : (
+                  <span className="font-display text-lg font-bold text-pitch-900">
+                    {post.authorName}
+                  </span>
+                )}
+                {canFollowPostAuthor && post.authorPlayerProfileId && (
+                  <Button
+                    type="button"
+                    size="sm"
+                    variant={isFollowingAuthor ? "secondary" : "outline"}
+                    disabled={followingBusy}
+                    onClick={async () => {
+                      if (!post.authorPlayerProfileId || !onToggleFollowPlayer) return;
+                      setFollowingBusy(true);
+                      try {
+                        await onToggleFollowPlayer(post.authorPlayerProfileId);
+                      } finally {
+                        setFollowingBusy(false);
+                      }
+                    }}
+                    className="h-6 gap-1 px-2 text-[11px]"
+                  >
+                    {isFollowingAuthor ? (
+                      <>
+                        <UserCheck className="h-3 w-3" />
+                        Following
+                      </>
+                    ) : (
+                      <>
+                        <UserPlus className="h-3 w-3" />
+                        Follow
+                      </>
+                    )}
+                  </Button>
+                )}
+              </div>
               <div className="flex items-center gap-2 text-xs text-muted-foreground">
                 <Badge variant={post.isClub ? "success" : "secondary"}>
                   {post.authorBadge}
@@ -192,11 +306,11 @@ export function FeedPostCard({
         </p>
 
         {post.imageUrl && (
-          <div className="flex justify-start">
+          <div className="w-full">
             <img
               src={post.imageUrl}
               alt="Post attachment"
-              className="h-auto w-auto max-h-[34rem] max-w-full rounded-lg border object-contain"
+              className="block h-auto w-auto max-h-[34rem] max-w-full rounded-lg border"
             />
           </div>
         )}
@@ -230,7 +344,6 @@ export function FeedPostCard({
             size="sm"
             aria-pressed={liked}
             onClick={handleToggleLike}
-            disabled={liking}
             className={
               liked
                 ? "gap-1.5 text-xs font-bold text-rose-600 hover:bg-rose-50 hover:text-rose-700"
@@ -289,58 +402,61 @@ export function FeedPostCard({
               </p>
             ) : (
               <div className="space-y-2.5">
-                {comments.map((comment) => (
-                  <div
-                    key={comment.id}
-                    className="flex items-start gap-2.5 rounded-md border bg-white px-3 py-2 text-xs"
-                  >
-                    {comment.authorAvatarUrl && (
-                      <img
-                        src={comment.authorAvatarUrl}
-                        alt=""
-                        className="mt-0.5 h-7 w-7 shrink-0 rounded-md border object-cover object-top"
-                      />
-                    )}
-                    <div className="min-w-0 flex-1">
-                      <div className="flex flex-wrap items-center gap-1.5">
-                        {comment.authorHref ? (
-                          <Link
-                            href={comment.authorHref}
-                            className="font-semibold text-pitch-900 hover:underline"
-                          >
-                            {comment.authorName}
-                          </Link>
-                        ) : (
-                          <span className="font-semibold text-pitch-900">
-                            {comment.authorName}
+                {comments.map((comment) => {
+                  const isTemp = comment.id.startsWith("temp-");
+                  return (
+                    <div
+                      key={comment.id}
+                      className="flex items-start gap-2.5 rounded-md border bg-white px-3 py-2 text-xs"
+                    >
+                      {comment.authorAvatarUrl && (
+                        <img
+                          src={comment.authorAvatarUrl}
+                          alt=""
+                          className="mt-0.5 h-7 w-7 shrink-0 rounded-md border object-cover object-top"
+                        />
+                      )}
+                      <div className="min-w-0 flex-1">
+                        <div className="flex flex-wrap items-center gap-1.5">
+                          {comment.authorHref ? (
+                            <Link
+                              href={comment.authorHref}
+                              className="font-semibold text-pitch-900 hover:underline"
+                            >
+                              {comment.authorName}
+                            </Link>
+                          ) : (
+                            <span className="font-semibold text-pitch-900">
+                              {comment.authorName}
+                            </span>
+                          )}
+                          <Badge variant="outline" className="text-[10px] py-0 px-1.5">
+                            {comment.authorBadge}
+                          </Badge>
+                          <span className="text-[11px] text-muted-foreground">
+                            · {isTemp ? "Sending..." : formatDateShort(comment.createdAt)}
                           </span>
-                        )}
-                        <Badge variant="outline" className="text-[10px] py-0 px-1.5">
-                          {comment.authorBadge}
-                        </Badge>
-                        <span className="text-[11px] text-muted-foreground">
-                          · {formatDateShort(comment.createdAt)}
-                        </span>
+                        </div>
+                        <p className="mt-1 whitespace-pre-line text-foreground">
+                          {comment.body}
+                        </p>
                       </div>
-                      <p className="mt-1 whitespace-pre-line text-foreground">
-                        {comment.body}
-                      </p>
+                      {comment.canDelete && !isTemp && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon"
+                          className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
+                          aria-label="Delete comment"
+                          disabled={deletingCommentId === comment.id}
+                          onClick={() => handleDeleteComment(comment.id)}
+                        >
+                          <Trash2 className="h-3.5 w-3.5" />
+                        </Button>
+                      )}
                     </div>
-                    {comment.canDelete && (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon"
-                        className="h-6 w-6 shrink-0 text-muted-foreground hover:text-destructive"
-                        aria-label="Delete comment"
-                        disabled={deletingCommentId === comment.id}
-                        onClick={() => handleDeleteComment(comment.id)}
-                      >
-                        <Trash2 className="h-3.5 w-3.5" />
-                      </Button>
-                    )}
-                  </div>
-                ))}
+                  );
+                })}
               </div>
             )}
 
@@ -361,9 +477,9 @@ export function FeedPostCard({
                   type="submit"
                   size="sm"
                   variant="secondary"
-                  disabled={submittingComment || !commentText.trim()}
+                  disabled={!commentText.trim()}
                 >
-                  {submittingComment ? "Posting..." : "Reply"}
+                  Reply
                 </Button>
               </form>
             ) : (

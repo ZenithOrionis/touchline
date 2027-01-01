@@ -231,7 +231,7 @@ export default async function ClubPage({
                       <img
                         src={post.imageUrl}
                         alt="Club post attachment"
-                        className="h-auto w-auto max-h-[34rem] max-w-full rounded-md border object-contain"
+                        className="block h-auto w-auto max-h-[34rem] max-w-full rounded-md border"
                       />
                     )}
                     {post.videoUrl && (

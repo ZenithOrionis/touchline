@@ -4,6 +4,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { ReportDialog } from "@/components/shared/ReportDialog";
+import { FollowPlayerButton } from "@/components/player/FollowPlayerButton";
 import type { SafePlayerProfileDTO } from "@/lib/safeguarding";
 import { formatDateShort } from "@/lib/utils";
 
@@ -35,6 +36,9 @@ export function ScoutingCardView({
   completeness,
   isOwner,
   isAuthenticated,
+  followerCount = 0,
+  followingCount = 0,
+  isFollowing = false,
 }: {
   profile: SafePlayerProfileDTO;
   career: ScoutingCardCareerItem[];
@@ -42,6 +46,9 @@ export function ScoutingCardView({
   completeness: { percent: number; missing: string[] };
   isOwner: boolean;
   isAuthenticated: boolean;
+  followerCount?: number;
+  followingCount?: number;
+  isFollowing?: boolean;
 }) {
   const isOpenToTrials = profile.availability === "OPEN_TO_TRIALS";
 
@@ -102,10 +109,29 @@ export function ScoutingCardView({
                     <span>Weight: {profile.weightKg} kg</span>
                   )}
                 </div>
+                {!profile.isMinor && (
+                  <div className="mt-2 flex flex-wrap items-center gap-3 text-xs text-chalk/80">
+                    <span>
+                      <strong className="text-white">{followerCount}</strong> Followers
+                    </span>
+                    <span>·</span>
+                    <span>
+                      <strong className="text-white">{followingCount}</strong> Following
+                    </span>
+                  </div>
+                )}
               </div>
             </div>
 
             <div className="flex flex-wrap items-center gap-2">
+              {!profile.isMinor && !isOwner && (
+                <FollowPlayerButton
+                  playerProfileId={profile.id}
+                  initialFollowing={isFollowing}
+                  initialCount={followerCount}
+                  isAuthenticated={isAuthenticated}
+                />
+              )}
               {isOwner && (
                 <Button asChild variant="accent" size="sm">
                   <Link href="/profile/edit">Edit Scouting Card</Link>
@@ -262,7 +288,7 @@ export function ScoutingCardView({
                     <img
                       src={item.imageUrl}
                       alt={item.title}
-                      className="mt-2 h-auto w-auto max-h-96 max-w-full rounded-md border object-contain"
+                      className="mt-2 block h-auto w-auto max-h-96 max-w-full rounded-md border"
                     />
                   )}
                   {item.videoUrl && (

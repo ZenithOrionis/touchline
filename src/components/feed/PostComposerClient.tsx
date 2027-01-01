@@ -9,8 +9,15 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Textarea } from "@/components/ui/textarea";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import type { FeedPostItem } from "@/lib/feed-posts";
 
-export function PostComposerClient({ label }: { label: string }) {
+export function PostComposerClient({
+  label,
+  onPostCreated,
+}: {
+  label: string;
+  onPostCreated?: (post: FeedPostItem) => void;
+}) {
   const router = useRouter();
   const [body, setBody] = React.useState("");
   const [videoUrl, setVideoUrl] = React.useState("");
@@ -18,6 +25,7 @@ export function PostComposerClient({ label }: { label: string }) {
   const [error, setError] = React.useState<string | null>(null);
   const [uploadingImage, setUploadingImage] = React.useState(false);
   const [posting, setPosting] = React.useState(false);
+  const fileInputRef = React.useRef<HTMLInputElement>(null);
 
   async function handleUpload(file: File) {
     setError(null);
@@ -36,6 +44,7 @@ export function PostComposerClient({ label }: { label: string }) {
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
+    if (posting || uploadingImage) return;
     setPosting(true);
     setError(null);
     try {
@@ -56,6 +65,12 @@ export function PostComposerClient({ label }: { label: string }) {
       setBody("");
       setVideoUrl("");
       setImageUrl("");
+      if (fileInputRef.current) {
+        fileInputRef.current.value = "";
+      }
+      if (data.post) {
+        onPostCreated?.(data.post as FeedPostItem);
+      }
       router.refresh();
     } finally {
       setPosting(false);
@@ -110,6 +125,7 @@ export function PostComposerClient({ label }: { label: string }) {
                 {uploadingImage ? "Uploading..." : imageUrl ? "Change Photo" : "Attach Photo"}
               </Label>
               <input
+                ref={fileInputRef}
                 id="post-image"
                 type="file"
                 accept="image/png,image/jpeg,image/webp"
@@ -125,18 +141,21 @@ export function PostComposerClient({ label }: { label: string }) {
             </div>
           </div>
           {imageUrl && (
-            <div className="relative inline-block">
+            <div className="space-y-2">
               <img
                 src={imageUrl}
                 alt="Attached post preview"
-                className="h-auto w-auto max-h-64 max-w-full rounded-md border object-contain"
+                className="block h-auto w-auto max-h-72 max-w-full rounded-md border"
               />
               <Button
                 type="button"
                 variant="secondary"
                 size="sm"
-                onClick={() => setImageUrl("")}
-                className="mt-1.5 h-7 gap-1 text-xs"
+                onClick={() => {
+                  setImageUrl("");
+                  if (fileInputRef.current) fileInputRef.current.value = "";
+                }}
+                className="h-7 gap-1 text-xs"
               >
                 <X className="h-3.5 w-3.5" />
                 Remove photo

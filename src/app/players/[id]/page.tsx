@@ -4,6 +4,7 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canViewPlayerProfile, serializeSafePlayerProfile } from "@/lib/safeguarding";
 import { calculateProfileCompleteness } from "@/lib/completeness";
+import { isMinor } from "@/lib/age";
 import { ScoutingCardView } from "@/components/player/ScoutingCard";
 import { Button } from "@/components/ui/button";
 
@@ -92,6 +93,32 @@ export default async function PlayerProfilePage({
   }
 
   const safeProfile = serializeSafePlayerProfile(viewer, target);
+  const profileIsMinor = isMinor(profile.user.dateOfBirth);
+
+  let followerCount = 0;
+  let followingCount = 0;
+  let isFollowing = false;
+  if (!profileIsMinor) {
+    const [followers, following, viewerFollow] = await Promise.all([
+      prisma.follow.count({ where: { playerProfileId: profile.id } }),
+      prisma.follow.count({ where: { followerUserId: profile.userId } }),
+      viewer && viewer.id !== profile.userId
+        ? prisma.follow.findUnique({
+            where: {
+              followerUserId_playerProfileId: {
+                followerUserId: viewer.id,
+                playerProfileId: profile.id,
+              },
+            },
+            select: { id: true },
+          })
+        : Promise.resolve(null),
+    ]);
+    followerCount = followers;
+    followingCount = following;
+    isFollowing = Boolean(viewerFollow);
+  }
+
   const completeness = calculateProfileCompleteness({
     isMinor: safeProfile.isMinor,
     avatarUrl: safeProfile.avatarUrl,
@@ -123,6 +150,9 @@ export default async function PlayerProfilePage({
       completeness={completeness}
       isOwner={viewer?.id === profile.userId}
       isAuthenticated={Boolean(viewer)}
+      followerCount={followerCount}
+      followingCount={followingCount}
+      isFollowing={isFollowing}
     />
   );
 }

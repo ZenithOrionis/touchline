@@ -3,7 +3,11 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canPublishFeedPost, requireAuthenticated } from "@/lib/permissions";
 import { createPostSchema } from "@/lib/validation";
-import { fetchFeedPostsForUser } from "@/lib/feed-posts";
+import {
+  COMMENT_USER_INCLUDE,
+  fetchFeedPostsForUser,
+  serializeFeedPost,
+} from "@/lib/feed-posts";
 
 export async function GET() {
   const user = await getCurrentUser();
@@ -14,12 +18,18 @@ export async function GET() {
 
   const follows = await prisma.follow.findMany({
     where: { followerUserId: user.id },
-    select: { clubId: true },
+    select: { clubId: true, playerProfileId: true },
   });
   const followedClubIds = follows.map((f) => f.clubId).filter((x): x is string => Boolean(x));
+  const followedPlayerIds = follows
+    .map((f) => f.playerProfileId)
+    .filter((x): x is string => Boolean(x));
 
-  const posts = await fetchFeedPostsForUser(user, followedClubIds);
-  return NextResponse.json({ posts });
+  const posts = await fetchFeedPostsForUser(user, followedClubIds, followedPlayerIds);
+  return NextResponse.json(
+    { posts, followedClubIds, followedPlayerIds },
+    { headers: { "Cache-Control": "no-store" } }
+  );
 }
 
 export async function POST(request: Request) {
@@ -42,7 +52,7 @@ export async function POST(request: Request) {
     const clubId = user.role === "CLUB_ADMIN" ? user.clubs[0]?.clubId ?? null : null;
     const playerProfileId = user.role === "PLAYER" ? user.playerProfileId : null;
 
-    const post = await prisma.post.create({
+    const created = await prisma.post.create({
       data: {
         authorUserId: user.id,
         clubId,
@@ -51,8 +61,22 @@ export async function POST(request: Request) {
         imageUrl: parsed.data.imageUrl ?? null,
         videoUrl: parsed.data.videoUrl ?? null,
       },
+      include: {
+        club: { select: { id: true, name: true, slug: true, crestUrl: true } },
+        playerProfile: {
+          include: { user: { select: { dateOfBirth: true } } },
+        },
+        _count: { select: { likes: true, comments: true } },
+        likes: { where: { userId: user.id }, select: { id: true } },
+        comments: {
+          include: COMMENT_USER_INCLUDE,
+          orderBy: { createdAt: "asc" },
+          take: 25,
+        },
+      },
     });
 
+    const post = serializeFeedPost(created, user);
     return NextResponse.json({ post }, { status: 201 });
   } catch (err) {
     console.error("Create post error:", err);

@@ -1,0 +1,70 @@
+import { NextResponse } from "next/server";
+import { prisma } from "@/lib/db";
+import { getCurrentUser } from "@/lib/auth";
+import { canFollowPlayer, requireAuthenticated } from "@/lib/permissions";
+
+export async function POST(
+  _request: Request,
+  context: { params: Promise<{ id: string }> }
+) {
+  try {
+    const user = await getCurrentUser();
+    const auth = requireAuthenticated(user);
+    if (!auth.allowed || !user) {
+      return NextResponse.json({ error: auth.reason }, { status: auth.status });
+    }
+
+    const { id: playerProfileId } = await context.params;
+    const profile = await prisma.playerProfile.findUnique({
+      where: { id: playerProfileId },
+      include: {
+        user: { select: { id: true, dateOfBirth: true, suspended: true } },
+      },
+    });
+
+    if (!profile || profile.user.suspended) {
+      return NextResponse.json({ error: "Player not found" }, { status: 404 });
+    }
+
+    const perm = canFollowPlayer(user, {
+      userId: profile.user.id,
+      suspended: profile.user.suspended,
+      dateOfBirth: profile.user.dateOfBirth,
+    });
+    if (!perm.allowed) {
+      return NextResponse.json({ error: perm.reason }, { status: perm.status });
+    }
+
+    const existing = await prisma.follow.findUnique({
+      where: {
+        followerUserId_playerProfileId: {
+          followerUserId: user.id,
+          playerProfileId,
+        },
+      },
+      select: { id: true },
+    });
+
+    let following = false;
+    if (existing) {
+      await prisma.follow.delete({ where: { id: existing.id } });
+    } else {
+      await prisma.follow.create({
+        data: {
+          followerUserId: user.id,
+          playerProfileId,
+        },
+      });
+      following = true;
+    }
+
+    const followerCount = await prisma.follow.count({
+      where: { playerProfileId },
+    });
+
+    return NextResponse.json({ following, followerCount });
+  } catch (err) {
+    console.error("Follow player error:", err);
+    return NextResponse.json({ error: "Failed to update follow status" }, { status: 500 });
+  }
+}

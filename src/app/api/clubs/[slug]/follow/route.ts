@@ -27,20 +27,27 @@ export async function POST(
           clubId: club.id,
         },
       },
+      select: { id: true },
     });
 
+    let following = false;
     if (existing) {
       await prisma.follow.delete({ where: { id: existing.id } });
-      return NextResponse.json({ following: false });
+    } else {
+      await prisma.follow.create({
+        data: {
+          followerUserId: user.id,
+          clubId: club.id,
+        },
+      });
+      following = true;
     }
 
-    await prisma.follow.create({
-      data: {
-        followerUserId: user.id,
-        clubId: club.id,
-      },
+    const followerCount = await prisma.follow.count({
+      where: { clubId: club.id },
     });
-    return NextResponse.json({ following: true });
+
+    return NextResponse.json({ following, followerCount });
   } catch (err) {
     console.error("Follow club error:", err);
     return NextResponse.json({ error: "Failed to toggle follow" }, { status: 500 });

@@ -134,6 +134,33 @@ export function canCommentOnFeedPost(user: SessionUser | null): PermissionResult
   return { allowed: true, status: 200 };
 }
 
+/** Only adult non-suspended profiles may be followed, and users cannot follow themselves. */
+export function canFollowPlayer(
+  user: SessionUser | null,
+  target: { userId: string; suspended: boolean; dateOfBirth: Date }
+): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (target.suspended) {
+    return { allowed: false, status: 403, reason: "Account is suspended" };
+  }
+
+  if (target.userId === user.id) {
+    return { allowed: false, status: 403, reason: "You cannot follow yourself" };
+  }
+
+  if (isMinor(target.dateOfBirth)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Under-18 player profiles cannot be followed",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
 export function canAccessAdminQueue(user: SessionUser | null): PermissionResult {
   const auth = requireAuthenticated(user);
   if (!auth.allowed || !user) return auth;
