@@ -1,11 +1,23 @@
 export type AllowedImageMimeType = "image/png" | "image/jpeg" | "image/webp";
 
+const IMAGE_EXTENSIONS: Record<AllowedImageMimeType, string> = {
+  "image/png": ".png",
+  "image/jpeg": ".jpg",
+  "image/webp": ".webp",
+};
+
+const ACCEPTED_DECLARED_MIMES = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/jpg",
+  "image/webp",
+]);
+
 /**
  * Inspect file magic bytes to verify actual image format without altering or compressing bytes.
  */
 export function sniffImageMimeType(buffer: Buffer): AllowedImageMimeType | null {
   if (buffer.length < 12) {
-    // JPEG minimum could be smaller header check if tiny, but valid WebP/PNG/JFIF headers >= 12 bytes
     if (
       buffer.length >= 3 &&
       buffer[0] === 0xff &&
@@ -51,4 +63,40 @@ export function sniffImageMimeType(buffer: Buffer): AllowedImageMimeType | null 
   }
 
   return null;
+}
+
+export type ValidateUploadImageResult =
+  | { ok: true; mimeType: AllowedImageMimeType; extension: string }
+  | { ok: false; error: string };
+
+/**
+ * Validate uploaded image bytes by magic signature and reject non-image declared MIME types.
+ * Normalizes storage MIME & file extension to the actual sniffed image format so valid photos
+ * with mismatched filename extensions (e.g. WebP saved as .jpg) upload reliably.
+ */
+export function validateUploadImageBytes(
+  buffer: Buffer,
+  declaredMime?: string | null
+): ValidateUploadImageResult {
+  const normalizedDeclared = declaredMime?.trim().toLowerCase() ?? "";
+  if (normalizedDeclared && !ACCEPTED_DECLARED_MIMES.has(normalizedDeclared)) {
+    return {
+      ok: false,
+      error: "Only PNG, JPEG, and WebP images are allowed",
+    };
+  }
+
+  const sniffed = sniffImageMimeType(buffer);
+  if (!sniffed) {
+    return {
+      ok: false,
+      error: "Invalid image data. Only PNG, JPEG, and WebP images are allowed.",
+    };
+  }
+
+  return {
+    ok: true,
+    mimeType: sniffed,
+    extension: IMAGE_EXTENSIONS[sniffed],
+  };
 }

@@ -3,16 +3,11 @@ import { NextResponse } from "next/server";
 import { getCurrentUser } from "@/lib/auth";
 import { prisma } from "@/lib/db";
 import { getClientIp } from "@/lib/http";
-import { sniffImageMimeType } from "@/lib/image-sniff";
+import { validateUploadImageBytes } from "@/lib/image-sniff";
 import { requireAuthenticated } from "@/lib/permissions";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 const MAX_BYTES = 2 * 1024 * 1024; // 2 MB
-const ALLOWED_TYPES: Record<string, string> = {
-  "image/png": ".png",
-  "image/jpeg": ".jpg",
-  "image/webp": ".webp",
-};
 
 export async function POST(request: Request) {
   try {
@@ -56,28 +51,17 @@ export async function POST(request: Request) {
     }
 
     const bytes = Buffer.from(await file.arrayBuffer());
-    const sniffedMime = sniffImageMimeType(bytes);
-    if (!sniffedMime) {
-      return NextResponse.json(
-        { error: "Invalid image data. Only PNG, JPEG, and WebP images are allowed." },
-        { status: 400 }
-      );
+    const validated = validateUploadImageBytes(bytes, file.type);
+    if (!validated.ok) {
+      return NextResponse.json({ error: validated.error }, { status: 400 });
     }
 
-    if (file.type && file.type !== sniffedMime) {
-      return NextResponse.json(
-        { error: "File extension/type does not match actual image format." },
-        { status: 400 }
-      );
-    }
-
-    const ext = ALLOWED_TYPES[sniffedMime];
-    const filename = `${crypto.randomUUID()}${ext}`;
+    const filename = `${crypto.randomUUID()}${validated.extension}`;
 
     await prisma.uploadedFile.create({
       data: {
         filename,
-        mimeType: sniffedMime,
+        mimeType: validated.mimeType,
         data: bytes,
         uploadedById: user.id,
       },
