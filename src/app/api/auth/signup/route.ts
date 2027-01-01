@@ -1,4 +1,10 @@
 import { NextResponse } from "next/server";
+import {
+  buildSessionCookieOptions,
+  createSessionToken,
+  isHttpsRequest,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth";
 import { signupSchema } from "@/lib/validation";
 import { createTouchlineAccount } from "@/lib/signup-service";
 
@@ -18,7 +24,8 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    return NextResponse.json(
+    const token = createSessionToken(result.id, result.sessionVersion);
+    const response = NextResponse.json(
       {
         id: result.id,
         role: result.role,
@@ -27,6 +34,12 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
+    response.cookies.set(
+      SESSION_COOKIE_NAME,
+      token,
+      buildSessionCookieOptions(isHttpsRequest(request))
+    );
+    return response;
   } catch (err) {
     console.error("Signup error:", err);
     return NextResponse.json({ error: "Failed to create account" }, { status: 500 });

@@ -1,6 +1,6 @@
 import crypto from "node:crypto";
 import { prisma } from "./db";
-import { hashPassword, setSessionCookie } from "./auth";
+import { hashPassword } from "./auth";
 import { calculateAge, isMinor, isUnder13 } from "./age";
 import { generateAvatarDataUri, generateCrestDataUri } from "./svg";
 import { DEFAULT_REGION } from "./india-locations";
@@ -33,6 +33,7 @@ export type CreateAccountResult =
   | {
       ok: true;
       id: string;
+      sessionVersion: number;
       role: string;
       isMinor: boolean;
       consentPending: boolean;
@@ -158,11 +159,10 @@ export async function createTouchlineAccount(
     return user;
   });
 
-  await setSessionCookie(created.id, created.sessionVersion);
-
   return {
     ok: true,
     id: created.id,
+    sessionVersion: created.sessionVersion,
     role: created.role,
     isMinor: minor,
     consentPending: data.role === "PLAYER" && minor,

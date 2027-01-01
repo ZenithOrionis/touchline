@@ -4,9 +4,10 @@ import { cookies } from "next/headers";
 import { prisma } from "./db";
 import type { Role } from "./constants";
 
-const COOKIE_NAME = "touchline_session";
-const OAUTH_PENDING_COOKIE = "touchline_google_pending";
-const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 7; // 7 days
+export const SESSION_COOKIE_NAME = "touchline_session";
+const COOKIE_NAME = SESSION_COOKIE_NAME;
+export const OAUTH_PENDING_COOKIE = "touchline_google_pending";
+export const SESSION_MAX_AGE_SECONDS = 60 * 60 * 24 * 30; // 30 days
 const OAUTH_PENDING_MAX_AGE_SECONDS = 60 * 15; // 15 minutes
 
 function getSecret(): string {
@@ -86,20 +87,71 @@ export function verifySessionToken(token: string): SessionPayload | null {
   return parsed;
 }
 
-export async function setSessionCookie(userId: string, sessionVersion: number): Promise<void> {
-  const token = signObject({
+export function isHttpsRequest(request: Request): boolean {
+  const proto = request.headers.get("x-forwarded-proto");
+  if (proto) return proto.split(",")[0]!.trim().toLowerCase() === "https";
+  return request.url.startsWith("https://");
+}
+
+export function getDefaultHomeForRole(role: string): string {
+  if (role === "GUARDIAN") return "/guardian";
+  if (role === "PLATFORM_ADMIN") return "/admin";
+  return "/feed";
+}
+
+export function createSessionToken(userId: string, sessionVersion: number): string {
+  return signObject({
     userId,
     sessionVersion,
     exp: Date.now() + SESSION_MAX_AGE_SECONDS * 1000,
   });
-  const cookieStore = await cookies();
-  cookieStore.set(COOKIE_NAME, token, {
+}
+
+export function buildSessionCookieOptions(
+  isSecure = process.env.NODE_ENV === "production"
+) {
+  return {
     httpOnly: true,
-    sameSite: "lax",
+    sameSite: "lax" as const,
     path: "/",
     maxAge: SESSION_MAX_AGE_SECONDS,
-    secure: process.env.NODE_ENV === "production",
+    expires: new Date(Date.now() + SESSION_MAX_AGE_SECONDS * 1000),
+    secure: isSecure,
+  };
+}
+
+export function buildPendingOAuthCookieOptions(
+  isSecure = process.env.NODE_ENV === "production"
+) {
+  return {
+    httpOnly: true,
+    sameSite: "lax" as const,
+    path: "/",
+    maxAge: OAUTH_PENDING_MAX_AGE_SECONDS,
+    expires: new Date(Date.now() + OAUTH_PENDING_MAX_AGE_SECONDS * 1000),
+    secure: isSecure,
+  };
+}
+
+export function createPendingOAuthToken(data: {
+  email: string;
+  name: string;
+}): string {
+  return signObject({
+    email: data.email.toLowerCase(),
+    name: data.name,
+    exp: Date.now() + OAUTH_PENDING_MAX_AGE_SECONDS * 1000,
   });
+}
+
+export async function setSessionCookie(
+  userId: string,
+  sessionVersion: number,
+  isSecure = process.env.NODE_ENV === "production"
+): Promise<void> {
+  const token = createSessionToken(userId, sessionVersion);
+  const cookieStore = await cookies();
+  cookieStore.set(COOKIE_NAME, token, buildSessionCookieOptions(isSecure));
 }
 
 export async function clearSessionCookie(): Promise<void> {
@@ -113,23 +165,20 @@ interface PendingOAuthPayload {
   exp: number;
 }
 
-export async function setPendingOAuthCookie(data: {
-  email: string;
-  name: string;
-}): Promise<void> {
-  const token = signObject({
-    email: data.email.toLowerCase(),
-    name: data.name,
-    exp: Date.now() + OAUTH_PENDING_MAX_AGE_SECONDS * 1000,
-  });
+export async function setPendingOAuthCookie(
+  data: {
+    email: string;
+    name: string;
+  },
+  isSecure = process.env.NODE_ENV === "production"
+): Promise<void> {
+  const token = createPendingOAuthToken(data);
   const cookieStore = await cookies();
-  cookieStore.set(OAUTH_PENDING_COOKIE, token, {
-    httpOnly: true,
-    sameSite: "lax",
-    path: "/",
-    maxAge: OAUTH_PENDING_MAX_AGE_SECONDS,
-    secure: process.env.NODE_ENV === "production",
-  });
+  cookieStore.set(
+    OAUTH_PENDING_COOKIE,
+    token,
+    buildPendingOAuthCookieOptions(isSecure)
+  );
 }
 
 export async function getPendingOAuthCookie(): Promise<{

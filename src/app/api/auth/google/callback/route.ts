@@ -1,6 +1,14 @@
 import { NextResponse, type NextRequest } from "next/server";
 import { prisma } from "@/lib/db";
-import { clearSessionCookie, setPendingOAuthCookie, setSessionCookie } from "@/lib/auth";
+import {
+  buildPendingOAuthCookieOptions,
+  buildSessionCookieOptions,
+  createPendingOAuthToken,
+  createSessionToken,
+  isHttpsRequest,
+  OAUTH_PENDING_COOKIE,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth";
 import { createServerSupabaseClient } from "@/lib/supabase/server";
 
 function safeOrigin(request: NextRequest): string {
@@ -14,8 +22,10 @@ function safeOrigin(request: NextRequest): string {
 
 export async function GET(request: NextRequest) {
   const origin = safeOrigin(request);
+  const secureCookie = isHttpsRequest(request);
   const code = request.nextUrl.searchParams.get("code");
-  const oauthError = request.nextUrl.searchParams.get("error_description") ||
+  const oauthError =
+    request.nextUrl.searchParams.get("error_description") ||
     request.nextUrl.searchParams.get("error");
 
   if (oauthError) {
@@ -74,22 +84,31 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    await setSessionCookie(existing.id, existing.sessionVersion);
+    const destination =
+      existing.role === "GUARDIAN"
+        ? `${origin}/guardian`
+        : existing.role === "PLATFORM_ADMIN"
+          ? `${origin}/admin`
+          : existing.role === "CLUB_ADMIN"
+            ? `${origin}/club/applicants`
+            : `${origin}/feed`;
 
-    if (existing.role === "GUARDIAN") {
-      return NextResponse.redirect(`${origin}/guardian`);
-    }
-    if (existing.role === "PLATFORM_ADMIN") {
-      return NextResponse.redirect(`${origin}/admin`);
-    }
-    if (existing.role === "CLUB_ADMIN") {
-      return NextResponse.redirect(`${origin}/club/applicants`);
-    }
-    return NextResponse.redirect(`${origin}/feed`);
+    const response = NextResponse.redirect(destination);
+    response.cookies.set(
+      SESSION_COOKIE_NAME,
+      createSessionToken(existing.id, existing.sessionVersion),
+      buildSessionCookieOptions(secureCookie)
+    );
+    return response;
   }
 
-  // First-time Google sign-in: clear any previous Touchline session and enforce safeguarding onboarding
-  await clearSessionCookie();
-  await setPendingOAuthCookie({ email, name: displayName });
-  return NextResponse.redirect(`${origin}/signup/google`);
+  // First-time Google sign-in: clear any previous Touchline session and attach pending onboarding cookie on redirect
+  const response = NextResponse.redirect(`${origin}/signup/google`);
+  response.cookies.delete(SESSION_COOKIE_NAME);
+  response.cookies.set(
+    OAUTH_PENDING_COOKIE,
+    createPendingOAuthToken({ email, name: displayName }),
+    buildPendingOAuthCookieOptions(secureCookie)
+  );
+  return response;
 }

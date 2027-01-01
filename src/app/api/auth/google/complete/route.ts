@@ -1,6 +1,13 @@
 import crypto from "node:crypto";
 import { NextResponse } from "next/server";
-import { clearPendingOAuthCookie, getPendingOAuthCookie } from "@/lib/auth";
+import {
+  buildSessionCookieOptions,
+  createSessionToken,
+  getPendingOAuthCookie,
+  isHttpsRequest,
+  OAUTH_PENDING_COOKIE,
+  SESSION_COOKIE_NAME,
+} from "@/lib/auth";
 import { googleOnboardingSchema } from "@/lib/validation";
 import { createTouchlineAccount } from "@/lib/signup-service";
 
@@ -34,9 +41,7 @@ export async function POST(request: Request) {
       return NextResponse.json({ error: result.error }, { status: result.status });
     }
 
-    await clearPendingOAuthCookie();
-
-    return NextResponse.json(
+    const response = NextResponse.json(
       {
         id: result.id,
         role: result.role,
@@ -45,6 +50,13 @@ export async function POST(request: Request) {
       },
       { status: 201 }
     );
+    response.cookies.delete(OAUTH_PENDING_COOKIE);
+    response.cookies.set(
+      SESSION_COOKIE_NAME,
+      createSessionToken(result.id, result.sessionVersion),
+      buildSessionCookieOptions(isHttpsRequest(request))
+    );
+    return response;
   } catch (err) {
     console.error("Google onboarding error:", err);
     return NextResponse.json({ error: "Failed to complete sign-up" }, { status: 500 });

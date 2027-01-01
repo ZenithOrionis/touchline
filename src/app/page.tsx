@@ -1,6 +1,8 @@
 import Link from "next/link";
+import { redirect } from "next/navigation";
 import { ArrowRight, Calendar, MapPin, ShieldAlert, ShieldCheck, Trophy } from "lucide-react";
 import { prisma } from "@/lib/db";
+import { getCurrentUser, getDefaultHomeForRole } from "@/lib/auth";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -9,6 +11,11 @@ import { formatDateShort } from "@/lib/utils";
 export const dynamic = "force-dynamic";
 
 export default async function HomePage() {
+  const user = await getCurrentUser();
+  if (user) {
+    redirect(getDefaultHomeForRole(user.role));
+  }
+
   const [openTrials, verifiedClubs] = await Promise.all([
     prisma.trial.findMany({
       where: {

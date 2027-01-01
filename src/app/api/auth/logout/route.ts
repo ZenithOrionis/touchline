@@ -1,8 +1,9 @@
 import { NextResponse } from "next/server";
-import { clearPendingOAuthCookie, clearSessionCookie } from "@/lib/auth";
+import { OAUTH_PENDING_COOKIE, SESSION_COOKIE_NAME } from "@/lib/auth";
 
 export async function POST() {
-  await clearSessionCookie();
-  await clearPendingOAuthCookie();
-  return NextResponse.json({ ok: true });
+  const response = NextResponse.json({ ok: true });
+  response.cookies.delete(SESSION_COOKIE_NAME);
+  response.cookies.delete(OAUTH_PENDING_COOKIE);
+  return response;
 }
