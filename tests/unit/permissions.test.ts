@@ -1,12 +1,14 @@
 import { describe, expect, it } from "vitest";
 import {
   canAccessAdminQueue,
+  canAccessDirectMessages,
   canCommentOnFeedPost,
   canCreateOrEditTrial,
   canDeleteFeedPost,
   canEditFeedPost,
   canFollowPlayer,
   canManageClubApplicants,
+  canMessageFriend,
   canPublishFeedPost,
   canSearchPlayers,
 } from "@/lib/permissions";
@@ -183,6 +185,37 @@ describe("Server permission enforcement", () => {
     ).toBe(false);
     expect(canEditFeedPost({ ...otherUser, id: "author-1" }, post).allowed).toBe(true);
     expect(canEditFeedPost(owner, post).allowed).toBe(true);
+  });
+
+  it("enforces safeguarding and mutual-follow friendship rules for direct messages", () => {
+    const adultA = makeClubAdmin("VERIFIED");
+    const adultB = {
+      id: "adult-b",
+      suspended: false,
+      dateOfBirth: new Date("1999-04-01T00:00:00Z"),
+    };
+    const minorUser = {
+      id: "minor-b",
+      suspended: false,
+      dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+    };
+    const minorSession: SessionUser = {
+      ...adultA,
+      id: "minor-sender",
+      role: "PLAYER",
+      dateOfBirth: new Date("2011-05-01T00:00:00Z"),
+    };
+
+    expect(canAccessDirectMessages(null).allowed).toBe(false);
+    expect(canAccessDirectMessages(minorSession).allowed).toBe(false);
+    expect(canAccessDirectMessages(adultA).allowed).toBe(true);
+
+    // Block minors in either direction, block non-mutual follows, block self-DM
+    expect(canMessageFriend(minorSession, adultB, true).allowed).toBe(false);
+    expect(canMessageFriend(adultA, minorUser, true).allowed).toBe(false);
+    expect(canMessageFriend(adultA, adultB, false).allowed).toBe(false);
+    expect(canMessageFriend(adultA, { ...adultB, id: adultA.id }, true).allowed).toBe(false);
+    expect(canMessageFriend(adultA, adultB, true).allowed).toBe(true);
   });
 
   it("restricts admin queue to PLATFORM_ADMIN", () => {

@@ -7,6 +7,7 @@ import {
   Bell,
   LogOut,
   Menu,
+  MessageSquare,
   ShieldCheck,
   Users,
   X,
@@ -25,14 +26,17 @@ export interface NavUserSummary {
   clubSlug: string | null;
   clubName: string | null;
   clubVerified: boolean;
+  canUseMessages: boolean;
 }
 
 export function NavbarClient({
   user,
   unreadNotifications,
+  unreadMessages,
 }: {
   user: NavUserSummary | null;
   unreadNotifications: number;
+  unreadMessages: number;
 }) {
   const pathname = usePathname();
   const router = useRouter();
@@ -143,6 +147,21 @@ export function NavbarClient({
 
           {user ? (
             <>
+              {user.canUseMessages && (
+                <Link
+                  href="/messages"
+                  aria-label="Direct Messages"
+                  className="relative rounded-md p-2 text-chalk/90 hover:bg-pitch-800 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt"
+                >
+                  <MessageSquare className="h-5 w-5" />
+                  {unreadMessages > 0 && (
+                    <span className="absolute -right-0.5 -top-0.5 flex h-4 min-w-4 items-center justify-center rounded-full bg-volt px-1 text-[10px] font-bold text-volt-dark">
+                      {unreadMessages}
+                    </span>
+                  )}
+                </Link>
+              )}
+
               <Link
                 href="/notifications"
                 aria-label="Notifications"
@@ -286,6 +305,20 @@ export function NavbarClient({
                 {item.label}
               </Link>
             ))}
+            {user?.canUseMessages && (
+              <Link
+                href="/messages"
+                onClick={() => setMobileOpen(false)}
+                className={cn(
+                  "rounded-md px-3 py-2 text-sm font-medium",
+                  pathname === "/messages"
+                    ? "bg-pitch-700 text-volt"
+                    : "text-chalk/90 hover:bg-pitch-800"
+                )}
+              >
+                Messages {unreadMessages > 0 ? `(${unreadMessages})` : ""}
+              </Link>
+            )}
             <button
               type="button"
               onClick={() => setDemoOpen((prev) => !prev)}

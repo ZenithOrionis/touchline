@@ -226,6 +226,58 @@ export function canEditFeedPost(
   };
 }
 
+/** Direct messaging is strictly restricted to authenticated non-suspended users aged 18+. */
+export function canAccessDirectMessages(user: SessionUser | null): PermissionResult {
+  const auth = requireAuthenticated(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (isMinor(user.dateOfBirth)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Private messaging is not permitted for under-18 accounts.",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
+/** Mutual adult friends (both follow each other and both are 18+) may message each other. */
+export function canMessageFriend(
+  sender: SessionUser | null,
+  recipient: { id: string; suspended: boolean; dateOfBirth: Date },
+  areMutualFriends: boolean
+): PermissionResult {
+  const senderPerm = canAccessDirectMessages(sender);
+  if (!senderPerm.allowed || !sender) return senderPerm;
+
+  if (recipient.suspended) {
+    return { allowed: false, status: 403, reason: "Recipient account is suspended" };
+  }
+
+  if (sender.id === recipient.id) {
+    return { allowed: false, status: 403, reason: "You cannot send a direct message to yourself" };
+  }
+
+  if (isMinor(recipient.dateOfBirth)) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Private messaging with under-18 accounts is strictly prohibited.",
+    };
+  }
+
+  if (!areMutualFriends) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Direct messages are only available between friends who follow each other.",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
 export function canAccessAdminQueue(user: SessionUser | null): PermissionResult {
   const auth = requireAuthenticated(user);
   if (!auth.allowed || !user) return auth;

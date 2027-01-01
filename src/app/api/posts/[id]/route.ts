@@ -8,20 +8,7 @@ import {
 } from "@/lib/permissions";
 import { updatePostSchema } from "@/lib/validation";
 import { buildPostInclude, serializeFeedPost } from "@/lib/feed-posts";
-
-async function cleanupOrphanedUpload(imageUrl: string | null) {
-  if (!imageUrl || !imageUrl.startsWith("/api/uploads/")) return;
-  const filename = imageUrl.replace("/api/uploads/", "");
-  const [otherPosts, profiles, achievements, clubs] = await Promise.all([
-    prisma.post.count({ where: { imageUrl } }),
-    prisma.playerProfile.count({ where: { avatarUrl: imageUrl } }),
-    prisma.achievement.count({ where: { imageUrl } }),
-    prisma.club.count({ where: { crestUrl: imageUrl } }),
-  ]);
-  if (otherPosts + profiles + achievements + clubs === 0) {
-    await prisma.uploadedFile.deleteMany({ where: { filename } });
-  }
-}
+import { cleanupOrphanedUpload } from "@/lib/upload-cleanup";
 
 export async function PATCH(
   request: Request,

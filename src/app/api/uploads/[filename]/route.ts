@@ -58,6 +58,15 @@ export async function GET(
       }
     }
 
+    // Privacy check: if image belongs to a direct message, restrict to conversation participants
+    const dm = await prisma.directMessage.findFirst({
+      where: { imageUrl: urlPath, deletedAt: null },
+      select: { senderId: true, recipientId: true },
+    });
+    if (dm && (!viewer || (viewer.id !== dm.senderId && viewer.id !== dm.recipientId))) {
+      return NextResponse.json({ error: "Access denied" }, { status: 403 });
+    }
+
     const stored = await prisma.uploadedFile.findUnique({
       where: { filename },
       select: { data: true, mimeType: true },

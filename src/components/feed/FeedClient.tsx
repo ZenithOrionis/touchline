@@ -3,7 +3,7 @@
 import * as React from "react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { UserCheck, UserPlus, Users } from "lucide-react";
+import { MessageSquare, UserCheck, UserPlus, Users } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -406,25 +406,41 @@ export function FeedClient({
                           </p>
                         </div>
                       </div>
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant={isFollowing ? "secondary" : "outline"}
-                        onClick={() => handleToggleFollowPlayer(player.id)}
-                        className="h-7 shrink-0 gap-1 px-2.5 text-xs"
-                      >
-                        {isFollowing ? (
-                          <>
-                            <UserCheck className="h-3 w-3" />
-                            Following
-                          </>
-                        ) : (
-                          <>
-                            <UserPlus className="h-3 w-3" />
-                            Follow
-                          </>
+                      <div className="flex items-center gap-1 shrink-0">
+                        {isFollowing && player.followsViewer && (
+                          <Button
+                            asChild
+                            size="icon"
+                            variant="ghost"
+                            aria-label={`Message ${player.displayName}`}
+                            title="Send direct message"
+                            className="h-7 w-7 text-pitch-800 hover:bg-pitch-100"
+                          >
+                            <Link href={`/messages?friend=${player.userId}`}>
+                              <MessageSquare className="h-3.5 w-3.5" />
+                            </Link>
+                          </Button>
                         )}
-                      </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant={isFollowing ? "secondary" : "outline"}
+                          onClick={() => handleToggleFollowPlayer(player.id)}
+                          className="h-7 shrink-0 gap-1 px-2.5 text-xs"
+                        >
+                          {isFollowing ? (
+                            <>
+                              <UserCheck className="h-3 w-3" />
+                              Following
+                            </>
+                          ) : (
+                            <>
+                              <UserPlus className="h-3 w-3" />
+                              Follow
+                            </>
+                          )}
+                        </Button>
+                      </div>
                     </div>
                   );
                 })

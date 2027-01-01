@@ -32,6 +32,10 @@ model User {
   notifications     Notification[]
   reportsFiled      Report[]           @relation("ReporterUser")
   reportsResolved   Report[]           @relation("ResolverUser")
+  conversationsOne  Conversation[]     @relation("ConversationUserOne")
+  conversationsTwo  Conversation[]     @relation("ConversationUserTwo")
+  sentMessages      DirectMessage[]    @relation("SentMessages")
+  receivedMessages  DirectMessage[]    @relation("ReceivedMessages")
 
   @@index([role])
   @@index([suspended])
@@ -356,4 +360,45 @@ model UploadedFile {
   createdAt    DateTime @default(now())
 
   @@index([uploadedById])
+}
+
+model Conversation {
+  id            String   @id @default(cuid())
+  userOneId     String
+  userTwoId     String
+  lastMessageAt DateTime @default(now())
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  userOne  User            @relation("ConversationUserOne", fields: [userOneId], references: [id], onDelete: Cascade)
+  userTwo  User            @relation("ConversationUserTwo", fields: [userTwoId], references: [id], onDelete: Cascade)
+  messages DirectMessage[]
+
+  @@unique([userOneId, userTwoId])
+  @@index([userOneId, lastMessageAt])
+  @@index([userTwoId, lastMessageAt])
+}
+
+model DirectMessage {
+  id             String    @id @default(cuid())
+  conversationId String
+  senderId       String
+  recipientId    String
+  body           String
+  imageUrl       String?
+  replyToId      String?
+  editedAt       DateTime?
+  deletedAt      DateTime?
+  readAt         DateTime?
+  createdAt      DateTime  @default(now())
+
+  conversation Conversation    @relation(fields: [conversationId], references: [id], onDelete: Cascade)
+  sender       User            @relation("SentMessages", fields: [senderId], references: [id], onDelete: Cascade)
+  recipient    User            @relation("ReceivedMessages", fields: [recipientId], references: [id], onDelete: Cascade)
+  replyTo      DirectMessage?  @relation("DirectMessageReply", fields: [replyToId], references: [id], onDelete: SetNull)
+  replies      DirectMessage[] @relation("DirectMessageReply")
+
+  @@index([conversationId, createdAt])
+  @@index([recipientId, readAt])
+  @@index([senderId])
 }

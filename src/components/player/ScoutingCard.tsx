@@ -1,5 +1,5 @@
 import Link from "next/link";
-import { CheckCircle2, MapPin, ShieldAlert, ShieldCheck, Video } from "lucide-react";
+import { CheckCircle2, MapPin, MessageSquare, ShieldAlert, ShieldCheck, Video } from "lucide-react";
 import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
@@ -41,6 +41,8 @@ export function ScoutingCardView({
   followerCount = 0,
   followingCount = 0,
   isFollowing = false,
+  canDirectMessage = false,
+  targetUserId = null,
   posts = [],
   canComment = false,
   viewerIdentity,
@@ -55,6 +57,8 @@ export function ScoutingCardView({
   followerCount?: number;
   followingCount?: number;
   isFollowing?: boolean;
+  canDirectMessage?: boolean;
+  targetUserId?: string | null;
   posts?: FeedPostItem[];
   canComment?: boolean;
   viewerIdentity?: ViewerAuthorIdentity;
@@ -141,6 +145,14 @@ export function ScoutingCardView({
                   initialCount={followerCount}
                   isAuthenticated={isAuthenticated}
                 />
+              )}
+              {canDirectMessage && targetUserId && (
+                <Button asChild variant="accent" size="sm">
+                  <Link href={`/messages?friend=${targetUserId}`}>
+                    <MessageSquare className="h-4 w-4" />
+                    Message
+                  </Link>
+                </Button>
               )}
               {isOwner && (
                 <Button asChild variant="accent" size="sm">

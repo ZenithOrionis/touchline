@@ -44,12 +44,14 @@ export interface ViewerAuthorIdentity {
 
 export interface DiscoverPlayerOption {
   id: string;
+  userId: string;
   displayName: string;
   primaryPosition: string;
   region: string;
   avatarUrl: string | null;
   followerCount: number;
   isFollowing: boolean;
+  followsViewer: boolean;
 }
 
 export interface SuggestedClubOption {
@@ -426,34 +428,45 @@ export async function fetchDiscoverAdultPlayers(
   const adultCutoff = new Date();
   adultCutoff.setUTCFullYear(adultCutoff.getUTCFullYear() - 18);
 
-  const profiles = await prisma.playerProfile.findMany({
-    where: {
-      userId: { not: viewer.id },
-      user: {
-        suspended: false,
-        dateOfBirth: { lte: adultCutoff },
+  const [profiles, incomingPlayerFollows] = await Promise.all([
+    prisma.playerProfile.findMany({
+      where: {
+        userId: { not: viewer.id },
+        user: {
+          suspended: false,
+          dateOfBirth: { lte: adultCutoff },
+        },
       },
-    },
-    include: {
-      user: { select: { dateOfBirth: true } },
-      _count: { select: { followers: true } },
-    },
-    orderBy: { updatedAt: "desc" },
-    take: 20,
-  });
+      include: {
+        user: { select: { dateOfBirth: true } },
+        _count: { select: { followers: true } },
+      },
+      orderBy: { updatedAt: "desc" },
+      take: 20,
+    }),
+    viewer.playerProfileId
+      ? prisma.follow.findMany({
+          where: { playerProfileId: viewer.playerProfileId },
+          select: { followerUserId: true },
+        })
+      : Promise.resolve([]),
+  ]);
 
   const followedSet = new Set(followedPlayerIds);
+  const viewerFollowerSet = new Set(incomingPlayerFollows.map((f) => f.followerUserId));
 
   return profiles
     .filter((p) => !isMinor(p.user.dateOfBirth))
     .slice(0, 8)
     .map((p) => ({
       id: p.id,
+      userId: p.userId,
       displayName: p.displayName,
       primaryPosition: p.primaryPosition,
       region: p.region,
       avatarUrl: p.avatarUrl,
       followerCount: p._count.followers,
       isFollowing: followedSet.has(p.id),
+      followsViewer: viewerFollowerSet.has(p.userId),
     }));
 }

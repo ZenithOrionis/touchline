@@ -219,3 +219,22 @@ export const adminSuspendUserSchema = z.object({
   suspended: z.boolean(),
   suspendedReason: z.string().trim().max(300).optional().nullable(),
 });
+
+export const sendDirectMessageSchema = z
+  .object({
+    body: z.string().trim().max(2000).optional().default(""),
+    imageUrl: optionalUrl,
+    replyToId: z.string().min(1).optional().nullable(),
+  })
+  .refine(
+    (v) => v.body.length > 0 || Boolean(v.imageUrl),
+    "Message text or photo is required"
+  );
+
+export const editDirectMessageSchema = z.object({
+  body: z
+    .string()
+    .trim()
+    .min(1, "Message cannot be empty")
+    .max(2000, "Message must be 2000 characters or fewer"),
+});
