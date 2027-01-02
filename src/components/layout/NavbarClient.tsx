@@ -177,14 +177,24 @@ export function NavbarClient({
               </div>
             </>
           ) : (
-            <div className="hidden md:flex items-center gap-2">
-              <Button asChild variant="ghost" size="sm" className="text-chalk hover:bg-pitch-800 hover:text-chalk">
+            <>
+              <Button
+                asChild
+                variant="accent"
+                size="sm"
+                className="h-8 px-2.5 text-xs md:hidden"
+              >
                 <Link href="/login">Log in</Link>
               </Button>
-              <Button asChild variant="accent" size="sm">
-                <Link href="/signup">Join Touchline</Link>
-              </Button>
-            </div>
+              <div className="hidden md:flex items-center gap-2">
+                <Button asChild variant="ghost" size="sm" className="text-chalk hover:bg-pitch-800 hover:text-chalk">
+                  <Link href="/login">Log in</Link>
+                </Button>
+                <Button asChild variant="accent" size="sm">
+                  <Link href="/signup">Join Touchline</Link>
+                </Button>
+              </div>
+            </>
           )}
 
           <button

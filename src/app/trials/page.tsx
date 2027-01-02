@@ -219,25 +219,27 @@ export default async function TrialsListPage({
         <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
           {filtered.map((trial) => (
             <Card key={trial.id} className="flex flex-col justify-between">
-              <CardHeader className="pb-3">
-                <div className="flex items-start justify-between gap-2">
-                  <div>
+              <CardHeader className="p-4 sm:p-6 pb-3">
+                <div className="flex flex-col-reverse gap-1.5 sm:flex-row sm:items-start sm:justify-between sm:gap-2">
+                  <div className="min-w-0">
                     <Link
                       href={`/clubs/${trial.club.slug}`}
                       className="text-xs font-bold uppercase tracking-wider text-pitch-700 hover:underline"
                     >
                       {trial.club.name}
                     </Link>
-                    <CardTitle className="mt-1 text-xl">
+                    <CardTitle className="mt-1 text-lg sm:text-xl leading-snug">
                       <Link href={`/trials/${trial.id}`} className="hover:underline">
                         {trial.title}
                       </Link>
                     </CardTitle>
                   </div>
-                  <Badge variant="success">{trial.ageGroupLabel}</Badge>
+                  <div className="self-start shrink-0">
+                    <Badge variant="success">{trial.ageGroupLabel}</Badge>
+                  </div>
                 </div>
               </CardHeader>
-              <CardContent className="space-y-3 text-sm">
+              <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-3 text-sm">
                 <div className="flex flex-wrap gap-2">
                   <Badge variant="outline">{trial.competitionLevel}</Badge>
                   <Badge variant="secondary">{trial.genderCategory}</Badge>
@@ -259,9 +261,9 @@ export default async function TrialsListPage({
                   </span>
                 </div>
 
-                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-pitch-900">
+                <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-xs font-medium text-pitch-900">
                   <span>Positions: {trial.positionsWanted}</span>
-                  <span className="whitespace-nowrap">· Deadline: {formatDateShort(trial.deadline)}</span>
+                  <span className="whitespace-nowrap">Deadline: {formatDateShort(trial.deadline)}</span>
                 </div>
 
                 <div className="pt-1">

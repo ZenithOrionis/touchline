@@ -103,6 +103,7 @@ export function MessagesClient({
   initialFriends,
   initialFollowBackCandidates = [],
   initialSelectedFriendId,
+  initialAutoOpenThread = false,
   initialMessages,
   initialHasMoreOlder = false,
   initialCanSend,
@@ -112,6 +113,7 @@ export function MessagesClient({
   initialFriends: FriendConversationSummary[];
   initialFollowBackCandidates?: FollowBackCandidate[];
   initialSelectedFriendId: string | null;
+  initialAutoOpenThread?: boolean;
   initialMessages: DirectMessageDTO[];
   initialHasMoreOlder?: boolean;
   initialCanSend: boolean;
@@ -126,6 +128,9 @@ export function MessagesClient({
   );
   const [selectedFriendId, setSelectedFriendId] = React.useState<string | null>(
     initialSelectedFriendId
+  );
+  const [mobileChatOpen, setMobileChatOpen] = React.useState(
+    initialAutoOpenThread && Boolean(initialSelectedFriendId)
   );
   const [messages, setMessages] = React.useState<DirectMessageDTO[]>(initialMessages);
   const [hasMoreOlder, setHasMoreOlder] = React.useState(initialHasMoreOlder);
@@ -211,6 +216,7 @@ export function MessagesClient({
       setFriends(initialFriends);
       setFollowBackCandidates(initialFollowBackCandidates);
       setSelectedFriendId(initialSelectedFriendId);
+      setMobileChatOpen(initialAutoOpenThread && Boolean(initialSelectedFriendId));
       setMessages(initialMessages);
       setHasMoreOlder(initialHasMoreOlder);
       setCanSend(initialCanSend);
@@ -237,6 +243,7 @@ export function MessagesClient({
     initialFriends,
     initialFollowBackCandidates,
     initialSelectedFriendId,
+    initialAutoOpenThread,
     initialMessages,
     initialHasMoreOlder,
     initialCanSend,
@@ -278,10 +285,12 @@ export function MessagesClient({
 
   const shouldAutoScrollRef = React.useRef(true);
   React.useEffect(() => {
-    if (shouldAutoScrollRef.current) {
-      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (!shouldAutoScrollRef.current) return;
+    const container = messagesScrollRef.current;
+    if (container) {
+      container.scrollTop = container.scrollHeight;
     }
-  }, [messages.length, selectedFriendId]);
+  }, [messages.length, selectedFriendId, mobileChatOpen]);
 
   const pinnedMessages = React.useMemo(
     () =>
@@ -298,9 +307,17 @@ export function MessagesClient({
   }, [pinnedBannerIndex, pinnedMessages.length]);
 
   const scrollToMessage = React.useCallback((messageId: string) => {
+    const container = messagesScrollRef.current;
     const el = document.getElementById(`dm-msg-${messageId}`);
-    if (!el) return;
-    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    if (!container || !el) return;
+    const containerRect = container.getBoundingClientRect();
+    const elRect = el.getBoundingClientRect();
+    const targetTop =
+      container.scrollTop +
+      (elRect.top - containerRect.top) -
+      container.clientHeight / 2 +
+      elRect.height / 2;
+    container.scrollTo({ top: Math.max(0, targetTop), behavior: "smooth" });
     setHighlightedMsgId(messageId);
     window.setTimeout(() => {
       setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
@@ -476,6 +493,7 @@ export function MessagesClient({
   async function selectFriend(friendUserId: string) {
     shouldAutoScrollRef.current = true;
     setSelectedFriendId(friendUserId);
+    setMobileChatOpen(true);
     setReplyTo(null);
     setEditingId(null);
     setError(null);
@@ -792,6 +810,7 @@ export function MessagesClient({
         : sortDmConversationsForDirectory([optimisticFriend, ...prev])
     );
     setSelectedFriendId(candidate.userId);
+    setMobileChatOpen(true);
     setMessages([]);
     setHasMoreOlder(false);
     setCanSend(true);
@@ -1133,17 +1152,18 @@ export function MessagesClient({
       />
 
       <div
+        data-dm-shell="true"
         className={cn(
-          "mx-auto max-w-6xl",
-          selectedFriendId
-            ? "px-0 py-0 sm:px-6 sm:py-6 sm:space-y-4"
-            : "px-3 py-4 sm:px-6 sm:py-6 space-y-3 sm:space-y-4"
+          "mx-auto w-full max-w-6xl flex-1 min-h-0 flex flex-col lg:flex-none",
+          mobileChatOpen
+            ? "px-0 py-0 lg:px-6 lg:py-6 lg:space-y-4"
+            : "px-0 py-0 lg:px-6 lg:py-6 lg:space-y-4"
         )}
       >
         <div
           className={cn(
-            "flex-wrap items-center justify-between gap-2",
-            selectedFriendId ? "hidden lg:flex" : "flex"
+            "flex-wrap items-center justify-between gap-2 px-3.5 pt-3 pb-2 lg:px-0 lg:pt-0 lg:pb-0 shrink-0",
+            mobileChatOpen ? "hidden lg:flex" : "flex"
           )}
         >
           <div>
@@ -1160,25 +1180,13 @@ export function MessagesClient({
           </div>
         </div>
 
-        <Card
-          className={cn(
-            "overflow-hidden",
-            selectedFriendId && "rounded-none border-x-0 border-b-0 sm:rounded-lg sm:border"
-          )}
-        >
-          <div
-            className={cn(
-              "grid grid-cols-1 lg:grid-cols-12",
-              selectedFriendId
-                ? "h-[calc(100dvh-3.75rem)] lg:h-[680px]"
-                : "min-h-[calc(100dvh-10.5rem)] lg:h-[680px]"
-            )}
-          >
+        <Card className="overflow-hidden flex-1 min-h-0 flex flex-col rounded-none border-x-0 border-b-0 lg:flex-none lg:rounded-lg lg:border">
+          <div className="grid grid-cols-1 lg:grid-cols-12 flex-1 min-h-0 h-full lg:h-[680px]">
             {/* Left Sidebar: Friends, Pin/Archive/Unread/Starred Tabs */}
             <aside
               className={cn(
                 "border-b lg:col-span-4 lg:border-b-0 lg:border-r bg-white flex flex-col min-h-0",
-                selectedFriendId ? "hidden lg:flex" : "flex"
+                mobileChatOpen ? "hidden lg:flex" : "flex"
               )}
             >
               <div className="space-y-3 border-b p-3.5">
@@ -1509,7 +1517,7 @@ export function MessagesClient({
             <section
               className={cn(
                 "lg:col-span-8 flex flex-col min-h-0 bg-chalk/40 relative",
-                selectedFriendId ? "flex" : "hidden lg:flex"
+                mobileChatOpen ? "flex" : "hidden lg:flex"
               )}
             >
               {!activeFriend ? (
@@ -1532,7 +1540,7 @@ export function MessagesClient({
                         variant="ghost"
                         size="icon"
                         aria-label="Back to friends list"
-                        onClick={() => setSelectedFriendId(null)}
+                        onClick={() => setMobileChatOpen(false)}
                         className="lg:hidden h-8 w-8 shrink-0"
                       >
                         <ArrowLeft className="h-4 w-4" />
@@ -2233,9 +2241,12 @@ export function MessagesClient({
                       aria-label="Scroll to bottom"
                       onClick={() => {
                         shouldAutoScrollRef.current = true;
-                        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+                        const container = messagesScrollRef.current;
+                        if (container) {
+                          container.scrollTo({ top: container.scrollHeight, behavior: "smooth" });
+                        }
                       }}
-                      className="absolute bottom-20 right-5 z-20 flex h-9 w-9 items-center justify-center rounded-full border bg-white text-pitch-900 shadow-md hover:bg-pitch-50"
+                      className="absolute bottom-16 right-4 sm:bottom-20 sm:right-5 z-20 flex h-9 w-9 items-center justify-center rounded-full border bg-white text-pitch-900 shadow-md hover:bg-pitch-50"
                     >
                       <ArrowDown className="h-4 w-4" />
                     </button>
@@ -2252,7 +2263,7 @@ export function MessagesClient({
 
                   {/* Message Composer */}
                   {canSend ? (
-                    <form onSubmit={handleSendMessage} className="border-t bg-white p-3 space-y-2">
+                    <form onSubmit={handleSendMessage} className="border-t bg-white p-2.5 sm:p-3 space-y-2">
                       {replyTo && (
                         <div className="flex items-center justify-between gap-2 rounded-md border bg-pitch-50 px-3 py-1.5 text-xs">
                           <div className="min-w-0 truncate">

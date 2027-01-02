@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import "./globals.css";
 import { Navbar } from "@/components/layout/Navbar";
+import { AppFooter } from "@/components/layout/AppFooter";
 
 export const metadata: Metadata = {
   title: "Touchline — Football Trials & Player Network",
@@ -15,19 +16,10 @@ export default function RootLayout({
 }>) {
   return (
     <html lang="en">
-      <body className="min-h-screen flex flex-col bg-chalk text-foreground">
+      <body className="min-h-dvh flex flex-col bg-chalk text-foreground">
         <Navbar />
-        <main className="flex-1">{children}</main>
-        <footer className="border-t bg-pitch-950 py-6 text-xs text-chalk/75">
-          <div className="mx-auto flex max-w-7xl flex-col gap-2 px-4 sm:flex-row sm:items-center sm:justify-between sm:px-6">
-            <p className="font-medium text-chalk">
-              Touchline: Association Football Trials & Player Network
-            </p>
-            <p>
-              Safeguarding notice: Never pay anyone to attend a football trial listed on Touchline.
-            </p>
-          </div>
-        </footer>
+        <main className="flex-1 flex flex-col min-h-0">{children}</main>
+        <AppFooter />
       </body>
     </html>
   );

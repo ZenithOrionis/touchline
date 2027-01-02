@@ -49,6 +49,16 @@
       font-size: 16px !important;
     }
   }
+
+  /* Keep the DM shell locked to exact mobile viewport height with zero page scroll */
+  @media (max-width: 1023px) {
+    html:has([data-dm-shell]),
+    body:has([data-dm-shell]) {
+      height: 100dvh;
+      max-height: 100dvh;
+      overflow: hidden;
+    }
+  }
 }
 
 /* Subtle pitch line grid helper */

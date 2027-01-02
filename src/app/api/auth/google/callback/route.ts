@@ -60,9 +60,6 @@ export async function GET(request: NextRequest) {
     email.split("@")[0] ||
     "Touchline User";
 
-  // Sign out of Supabase Auth cookie once verified so Touchline's session cookie is the single source of truth
-  await supabase.auth.signOut();
-
   const existing = await prisma.user.findUnique({ where: { email } });
 
   if (existing) {
@@ -76,12 +73,6 @@ export async function GET(request: NextRequest) {
       );
     }
 
-    const updatedExisting = await prisma.user.update({
-      where: { id: existing.id },
-      data: { sessionVersion: { increment: 1 } },
-      select: { sessionVersion: true },
-    });
-
     const destination =
       existing.role === "GUARDIAN"
         ? `${origin}/guardian`
@@ -92,16 +83,26 @@ export async function GET(request: NextRequest) {
             : `${origin}/feed`;
 
     const response = NextResponse.redirect(destination);
+    for (const c of request.cookies.getAll()) {
+      if (c.name.startsWith("sb-")) {
+        response.cookies.delete(c.name);
+      }
+    }
     response.cookies.set(
       SESSION_COOKIE_NAME,
-      createSessionToken(existing.id, updatedExisting.sessionVersion),
+      createSessionToken(existing.id, existing.sessionVersion),
       buildSessionCookieOptions(secureCookie)
     );
     return response;
   }
 
-  // First-time Google sign-in: clear any previous Touchline session and attach pending onboarding cookie on redirect
+  // First-time Google sign-in: clear any previous Touchline/Supabase session and attach pending onboarding cookie on redirect
   const response = NextResponse.redirect(`${origin}/signup/google`);
+  for (const c of request.cookies.getAll()) {
+    if (c.name.startsWith("sb-")) {
+      response.cookies.delete(c.name);
+    }
+  }
   response.cookies.delete(SESSION_COOKIE_NAME);
   response.cookies.set(
     OAUTH_PENDING_COOKIE,

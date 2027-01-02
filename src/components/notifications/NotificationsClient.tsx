@@ -45,10 +45,10 @@ export function NotificationsClient({
   const unreadCount = notifications.filter((n) => !n.read).length;
 
   return (
-    <div className="mx-auto max-w-3xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-3xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h1 className="font-display text-3xl font-bold uppercase text-pitch-900">
+          <h1 className="font-display text-2xl sm:text-3xl font-bold uppercase text-pitch-900">
             Notifications
           </h1>
           <p className="text-sm text-muted-foreground">

@@ -89,7 +89,7 @@ export default async function TrialDetailPage({
   }
 
   return (
-    <div className="mx-auto max-w-4xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-4xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
       <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
         <Link href="/trials" className="font-semibold text-pitch-800 hover:underline">
           ← Back to Trials
@@ -134,7 +134,7 @@ export default async function TrialDetailPage({
             )}
           </div>
 
-          <CardTitle className="mt-2 text-3xl uppercase">{trial.title}</CardTitle>
+          <CardTitle className="mt-2 text-2xl sm:text-3xl uppercase">{trial.title}</CardTitle>
           <p className="text-sm text-chalk/80">
             Hosted by{" "}
             <Link href={`/clubs/${trial.club.slug}`} className="font-semibold text-volt underline">

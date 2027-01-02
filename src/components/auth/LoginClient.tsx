@@ -2,7 +2,6 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -10,7 +9,6 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "@/com
 import { GoogleSignInButton } from "@/components/auth/GoogleSignInButton";
 
 export function LoginClient() {
-  const router = useRouter();
   const [email, setEmail] = React.useState("");
   const [password, setPassword] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
@@ -39,11 +37,16 @@ export function LoginClient() {
         return;
       }
 
-      if (data.role === "GUARDIAN") router.push("/guardian");
-      else if (data.role === "PLATFORM_ADMIN") router.push("/admin");
-      else if (data.role === "CLUB_ADMIN") router.push("/club/applicants");
-      else router.push("/feed");
-      router.refresh();
+      const target =
+        data.role === "GUARDIAN"
+          ? "/guardian"
+          : data.role === "PLATFORM_ADMIN"
+            ? "/admin"
+            : data.role === "CLUB_ADMIN"
+              ? "/club/applicants"
+              : "/feed";
+      window.location.assign(target);
+      return;
     } catch {
       setError("Network error while logging in");
     } finally {

@@ -105,6 +105,7 @@ export default async function MessagesPage({
       initialFriends={directory.friends}
       initialFollowBackCandidates={directory.followBackCandidates}
       initialSelectedFriendId={selectedFriendId}
+      initialAutoOpenThread={Boolean(requestedFriendId)}
       initialMessages={initialMessages}
       initialHasMoreOlder={initialHasMoreOlder}
       initialCanSend={initialCanSend}

@@ -22,12 +22,12 @@ export default async function ClubsDirectoryPage() {
   });
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
       <div>
         <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
           Organisations
         </p>
-        <h1 className="font-display text-3xl font-bold uppercase text-pitch-900">
+        <h1 className="font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
           Football Clubs on Touchline
         </h1>
         <p className="mt-1 text-sm text-muted-foreground">
@@ -82,14 +82,17 @@ export default async function ClubsDirectoryPage() {
             </CardHeader>
             <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0 space-y-3 text-sm">
               <p className="text-muted-foreground break-words">{club.description}</p>
-              <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-pitch-900">
+              <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 text-xs font-medium text-pitch-900">
                 <span className="inline-flex items-center gap-1">
-                  <MapPin className="h-3.5 w-3.5 text-pitch-700" />
+                  <MapPin className="h-3.5 w-3.5 shrink-0 text-pitch-700" />
                   {club.location} ({club.region})
                 </span>
                 <span className="inline-flex items-center gap-1">
-                  <Users className="h-3.5 w-3.5 text-pitch-700" />
-                  {club._count.followers} followers · {club._count.trials} open trials
+                  <Users className="h-3.5 w-3.5 shrink-0 text-pitch-700" />
+                  {club._count.followers}{" "}
+                  {club._count.followers === 1 ? "follower" : "followers"} ·{" "}
+                  {club._count.trials}{" "}
+                  {club._count.trials === 1 ? "open trial" : "open trials"}
                 </span>
               </div>
             </CardContent>
