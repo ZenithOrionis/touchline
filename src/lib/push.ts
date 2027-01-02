@@ -1,4 +1,4 @@
-import webpush from "web-push";
+import { sendNotification, setVapidDetails } from "web-push";
 import { prisma } from "./db";
 
 let vapidConfiguredForKey: string | null = null;
@@ -29,7 +29,7 @@ function ensureVapidConfigured(): boolean {
 
   const signature = `${config.subject}|${config.publicKey}|${config.privateKey}`;
   if (vapidConfiguredForKey !== signature) {
-    webpush.setVapidDetails(config.subject, config.publicKey, config.privateKey);
+    setVapidDetails(config.subject, config.publicKey, config.privateKey);
     vapidConfiguredForKey = signature;
   }
   return true;
@@ -104,7 +104,8 @@ async function deliverPushToUserSubscriptions(
   userId: string,
   payload: DmPushPayload
 ): Promise<{ sent: number; removed: number }> {
-  if (!ensureVapidConfigured()) {
+  const config = getVapidConfig();
+  if (!config || !ensureVapidConfigured()) {
     return { sent: 0, removed: 0 };
   }
 
@@ -124,13 +125,17 @@ async function deliverPushToUserSubscriptions(
   await Promise.all(
     subscriptions.map(async (sub) => {
       try {
-        await webpush.sendNotification(
+        await sendNotification(
           {
             endpoint: sub.endpoint,
             keys: { p256dh: sub.p256dh, auth: sub.auth },
           },
           serialized,
-          { TTL: 86_400, urgency: "high" }
+          {
+            TTL: 86_400,
+            urgency: "high",
+            vapidDetails: config,
+          }
         );
         sent += 1;
       } catch (err: unknown) {

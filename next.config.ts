@@ -17,6 +17,7 @@ const cspDirectives = [
 
 const nextConfig: NextConfig = {
   poweredByHeader: false,
+  serverExternalPackages: ["web-push"],
   images: {
     unoptimized: true,
   },

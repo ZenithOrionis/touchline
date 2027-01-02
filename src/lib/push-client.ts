@@ -30,6 +30,11 @@ export function urlBase64ToUint8Array(base64String: string): ArrayBuffer {
   return buffer;
 }
 
+export function broadcastPushState(state: BrowserPushState): void {
+  if (typeof window === "undefined") return;
+  window.dispatchEvent(new CustomEvent("touchline:push-state", { detail: state }));
+}
+
 async function getReadyRegistration(): Promise<ServiceWorkerRegistration> {
   await navigator.serviceWorker.register("/sw.js", { scope: "/" });
   return navigator.serviceWorker.ready;
@@ -124,15 +129,67 @@ export async function syncExistingPushSubscription(): Promise<BrowserPushState> 
       });
     }
     const saved = await saveSubscriptionOnServer(sub);
-    return {
+    const nextState: BrowserPushState = {
       supported: true,
       permission,
       subscribed: saved,
       endpoint: sub.endpoint,
     };
+    broadcastPushState(nextState);
+    return nextState;
   } catch {
     return getBrowserPushState();
   }
+}
+
+async function subscribeWithFreshVapid(
+  registration: ServiceWorkerRegistration,
+  publicKey: string
+): Promise<PushSubscription> {
+  const appServerKey = urlBase64ToUint8Array(publicKey);
+  const existing = await registration.pushManager.getSubscription();
+  if (existing) {
+    return existing;
+  }
+  try {
+    return await registration.pushManager.subscribe({
+      userVisibleOnly: true,
+      applicationServerKey: appServerKey,
+    });
+  } catch (err) {
+    if (err instanceof DOMException && err.name === "InvalidStateError") {
+      const stale = await registration.pushManager.getSubscription();
+      if (stale) {
+        await stale.unsubscribe().catch(() => {});
+      }
+      return await registration.pushManager.subscribe({
+        userVisibleOnly: true,
+        applicationServerKey: appServerKey,
+      });
+    }
+    throw err;
+  }
+}
+
+function formatPushEnableError(err: unknown): string {
+  if (err instanceof DOMException || err instanceof Error) {
+    const msg = err.message || "";
+    const name = err.name || "";
+    if (
+      name === "AbortError" ||
+      msg.toLowerCase().includes("push service error") ||
+      msg.toLowerCase().includes("registration failed")
+    ) {
+      return "Your browser blocked the push service. In Brave, open Settings → Privacy and security and turn on 'Use Google services for push messaging', then try again.";
+    }
+    if (name === "NotAllowedError") {
+      return "Notifications are blocked in your browser settings.";
+    }
+    if (msg) {
+      return `Could not enable notifications: ${msg}`;
+    }
+  }
+  return "Could not enable browser push notifications.";
 }
 
 /**
@@ -163,14 +220,16 @@ export async function enableBrowserPushNotifications(): Promise<{
         : await Notification.requestPermission();
 
     if (permissionResult !== "granted") {
+      const deniedState: BrowserPushState = {
+        supported: true,
+        permission: permissionResult as BrowserPushPermission,
+        subscribed: false,
+        endpoint: null,
+      };
+      broadcastPushState(deniedState);
       return {
         ok: false,
-        state: {
-          supported: true,
-          permission: permissionResult as BrowserPushPermission,
-          subscribed: false,
-          endpoint: null,
-        },
+        state: deniedState,
         error:
           permissionResult === "denied"
             ? "Notifications were blocked in browser settings."
@@ -188,13 +247,7 @@ export async function enableBrowserPushNotifications(): Promise<{
     }
 
     const registration = await getReadyRegistration();
-    let sub = await registration.pushManager.getSubscription();
-    if (!sub) {
-      sub = await registration.pushManager.subscribe({
-        userVisibleOnly: true,
-        applicationServerKey: urlBase64ToUint8Array(publicKey),
-      });
-    }
+    const sub = await subscribeWithFreshVapid(registration, publicKey);
 
     const saved = await saveSubscriptionOnServer(sub);
     if (!saved) {
@@ -205,21 +258,23 @@ export async function enableBrowserPushNotifications(): Promise<{
       };
     }
 
+    const enabledState: BrowserPushState = {
+      supported: true,
+      permission: "granted",
+      subscribed: true,
+      endpoint: sub.endpoint,
+    };
+    broadcastPushState(enabledState);
     return {
       ok: true,
-      state: {
-        supported: true,
-        permission: "granted",
-        subscribed: true,
-        endpoint: sub.endpoint,
-      },
+      state: enabledState,
     };
   } catch (err) {
     console.error("Enable push notifications error:", err);
     return {
       ok: false,
       state: await getBrowserPushState(),
-      error: "Could not enable browser push notifications.",
+      error: formatPushEnableError(err),
     };
   }
 }
@@ -249,7 +304,9 @@ export async function disableBrowserPushNotifications(): Promise<BrowserPushStat
     // Ignore cleanup errors
   }
 
-  return getBrowserPushState();
+  const nextState = await getBrowserPushState();
+  broadcastPushState(nextState);
+  return nextState;
 }
 
 export async function detachCurrentDevicePushOnLogout(): Promise<void> {

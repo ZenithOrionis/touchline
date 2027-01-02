@@ -1,6 +1,14 @@
 import { describe, expect, it } from "vitest";
+import { sendNotification, setVapidDetails } from "web-push";
 import { buildDmPushPayload, isValidPushEndpoint } from "@/lib/push";
 import { pushSubscriptionSchema, pushUnsubscribeSchema } from "@/lib/validation";
+
+describe("web-push ESM named exports", () => {
+  it("resolves setVapidDetails and sendNotification from web-push v4", () => {
+    expect(typeof setVapidDetails).toBe("function");
+    expect(typeof sendNotification).toBe("function");
+  });
+});
 
 describe("Web Push endpoint SSRF guards", () => {
   it("allows standard HTTPS browser push service endpoints", () => {

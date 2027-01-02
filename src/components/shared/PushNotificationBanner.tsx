@@ -48,8 +48,18 @@ export function PushNotificationBanner({
       setReady(true);
     })();
 
+    function onPushState(e: Event) {
+      const detail = (e as CustomEvent<BrowserPushState>).detail;
+      if (detail) {
+        setState(detail);
+        setReady(true);
+      }
+    }
+    window.addEventListener("touchline:push-state", onPushState);
+
     return () => {
       active = false;
+      window.removeEventListener("touchline:push-state", onPushState);
     };
   }, []);
 
@@ -122,47 +132,29 @@ export function PushNotificationBanner({
   }
 
   if (variant === "compact") {
-    if (state.subscribed) {
-      return (
-        <span
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full border border-emerald-300 bg-emerald-50 px-2.5 py-1 text-[11px] font-semibold text-emerald-900",
-            className
-          )}
-        >
-          <BellRing className="h-3 w-3 text-emerald-700" />
-          Alerts On
-        </span>
-      );
-    }
-
-    if (state.permission === "denied") {
-      return (
-        <span
-          title="Unblock notifications in browser site settings to get offline DM alerts"
-          className={cn(
-            "inline-flex items-center gap-1 rounded-full border border-amber-300 bg-amber-50 px-2.5 py-1 text-[11px] font-medium text-amber-900",
-            className
-          )}
-        >
-          <BellOff className="h-3 w-3" />
-          Alerts Blocked
-        </span>
-      );
+    if (state.subscribed || state.permission === "denied") {
+      return null;
     }
 
     return (
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        disabled={busy}
-        onClick={() => void handleEnable()}
-        className={cn("h-7 gap-1.5 px-2.5 text-[11px]", className)}
-      >
-        <Bell className="h-3 w-3 text-pitch-700" />
-        {busy ? "Enabling..." : "Enable Alerts"}
-      </Button>
+      <div className={cn("inline-flex flex-wrap items-center gap-2", className)}>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={busy}
+          onClick={() => void handleEnable()}
+          className="h-7 gap-1.5 px-2.5 text-[11px]"
+        >
+          <Bell className="h-3 w-3 text-pitch-700" />
+          {busy ? "Enabling..." : "Enable Alerts"}
+        </Button>
+        {error && (
+          <span role="alert" className="text-[11px] font-medium text-destructive">
+            {error}
+          </span>
+        )}
+      </div>
     );
   }
 
