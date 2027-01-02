@@ -319,9 +319,9 @@ export function FeedPostCard({
         }}
       />
       <Card id={`post-${post.id}`} className="scroll-mt-24">
-      <CardContent className="p-5 space-y-3">
-        <div className="flex items-start justify-between gap-2">
-          <div className="flex items-center gap-3 min-w-0">
+      <CardContent className="p-3.5 sm:p-5 space-y-3">
+        <div className="flex flex-wrap items-start justify-between gap-2">
+          <div className="flex items-center gap-2.5 sm:gap-3 min-w-0">
             {post.authorAvatarUrl && (
               <img
                 src={post.authorAvatarUrl}
@@ -679,7 +679,7 @@ export function FeedPostCard({
 
         {/* Expandable Comments Section */}
         {showComments && (
-          <div className="space-y-3 border-t bg-pitch-50/40 -mx-5 -mb-5 px-5 py-3.5 rounded-b-lg">
+          <div className="space-y-3 border-t bg-pitch-50/40 -mx-3.5 -mb-3.5 px-3.5 sm:-mx-5 sm:-mb-5 sm:px-5 py-3.5 rounded-b-lg">
             {comments.length === 0 ? (
               <p className="text-xs text-muted-foreground">
                 No comments yet. Start the conversation.

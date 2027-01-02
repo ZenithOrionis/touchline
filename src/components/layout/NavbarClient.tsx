@@ -97,16 +97,16 @@ export function NavbarClient({
 
   return (
     <header className="sticky top-0 z-40 border-b border-pitch-800 bg-pitch-900 text-chalk">
-      <div className="mx-auto flex max-w-7xl items-center justify-between gap-3 px-4 py-3 sm:px-6">
-        <div className="flex items-center gap-6">
+      <div className="mx-auto flex max-w-7xl items-center justify-between gap-2 px-3 py-2.5 sm:gap-3 sm:px-6 sm:py-3">
+        <div className="flex items-center gap-4 sm:gap-6 min-w-0">
           <Link
             href={user ? (user.role === "GUARDIAN" ? "/guardian" : user.role === "PLATFORM_ADMIN" ? "/admin" : "/feed") : "/"}
-            className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt rounded"
+            className="flex items-center gap-2 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-volt rounded shrink-0"
           >
             <span className="flex h-8 w-8 items-center justify-center rounded bg-volt font-display text-lg font-extrabold text-volt-dark">
               TL
             </span>
-            <span className="font-display text-2xl font-bold tracking-wide uppercase">
+            <span className="font-display text-xl sm:text-2xl font-bold tracking-wide uppercase">
               Touchline
             </span>
           </Link>
@@ -200,11 +200,13 @@ export function NavbarClient({
 
       {/* Pending guardian consent safeguard notice */}
       {user?.role === "PLAYER" && user.consentStatus === "PENDING" && (
-        <div className="border-t border-amber-400/30 bg-amber-950/90 px-4 py-2 text-xs text-amber-100">
-          <div className="mx-auto flex max-w-7xl items-center justify-between gap-2">
-            <span className="flex items-center gap-1.5">
-              <ShieldCheck className="h-4 w-4 shrink-0 text-amber-300" />
-              Your account is in <strong>Pending Guardian Consent</strong>. Your profile is hidden and trial applications are locked until a guardian approves.
+        <div className="border-t border-amber-400/30 bg-amber-950/90 px-3 py-2 text-xs text-amber-100 sm:px-4">
+          <div className="mx-auto flex max-w-7xl flex-wrap items-center justify-between gap-2">
+            <span className="flex items-start sm:items-center gap-1.5">
+              <ShieldCheck className="mt-0.5 sm:mt-0 h-4 w-4 shrink-0 text-amber-300" />
+              <span>
+                Your account is in <strong>Pending Guardian Consent</strong>. Your profile is hidden and trial applications are locked until a guardian approves.
+              </span>
             </span>
             <Link href="/profile/edit" className="underline font-semibold whitespace-nowrap text-amber-200">
               View invite code

@@ -7,6 +7,8 @@ import { resolvePublicAuthorIdentity } from "./feed-posts";
 import {
   aggregateDmReactions,
   extractSafeUrlsFromText,
+  resolvePostClearMessagePreview,
+  shouldIncludeMessageAfterClear,
   sortDmConversationsForDirectory,
   type DirectMessageDTO,
   type DirectMessageReactionSummary,
@@ -18,6 +20,8 @@ import {
 export {
   aggregateDmReactions,
   extractSafeUrlsFromText,
+  resolvePostClearMessagePreview,
+  shouldIncludeMessageAfterClear,
   sortDmConversationsForDirectory,
   type DirectMessageDTO,
   type DirectMessageReactionSummary,
@@ -371,7 +375,12 @@ async function fetchThreadMessagesSql(
     LEFT JOIN "DirectMessage" r ON r."id" = m."replyToId"
     WHERE m."conversationId" = ${conversationId}
       AND mus."deletedForUserAt" IS NULL
-      AND (cp."clearedAt" IS NULL OR m."createdAt" > cp."clearedAt")
+      AND (
+        cp."clearedAt" IS NULL
+        OR m."createdAt" > cp."clearedAt"
+        OR mus."starredAt" IS NOT NULL
+        OR (m."pinnedAt" IS NOT NULL AND m."deletedAt" IS NULL)
+      )
       ${beforeCond}
       ${searchCond}
     ORDER BY m."createdAt" DESC
@@ -880,13 +889,12 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
       ? toDateRequired(conv.clearedAt).toISOString()
       : null;
     const hasLatest = Boolean(conv.latestCreatedAt);
-    const preview = hasLatest
-      ? conv.latestDeletedAt
-        ? "Message deleted"
-        : conv.latestBody || (conv.latestImageUrl ? "Sent a photo" : null)
-      : clearedAtIso
-        ? "Chat cleared"
-        : null;
+    const preview = resolvePostClearMessagePreview({
+      hasLatest,
+      latestBody: conv.latestBody,
+      latestImageUrl: conv.latestImageUrl,
+      latestDeletedAt: conv.latestDeletedAt,
+    });
 
     const existing = entryMap.get(conv.peerUserId);
     const identity = resolvePublicAuthorIdentity({
@@ -915,7 +923,7 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
     const latestTs = conv.latestCreatedAt
       ? toDateRequired(conv.latestCreatedAt).toISOString()
       : clearedAtIso
-        ? clearedAtIso
+        ? null
         : toDateRequired(conv.lastMessageAt).toISOString();
 
     entryMap.set(conv.peerUserId, {
@@ -1034,8 +1042,6 @@ export async function getStarredMessagesForUser(
       WHEN conv."userOneId" = ${viewerId} THEN conv."userTwoId"
       ELSE conv."userOneId"
     END
-    LEFT JOIN "ConversationPreference" cp
-      ON cp."conversationId" = conv."id" AND cp."userId" = ${viewerId}
     LEFT JOIN "PlayerProfile" pp ON pp."userId" = peer."id"
     LEFT JOIN LATERAL (
       SELECT cl."name", cl."slug", cl."crestUrl"
@@ -1050,7 +1056,6 @@ export async function getStarredMessagesForUser(
       AND mus."deletedForUserAt" IS NULL
       AND m."deletedAt" IS NULL
       AND peer."suspended" = false
-      AND (cp."clearedAt" IS NULL OR m."createdAt" > cp."clearedAt")
     ORDER BY mus."starredAt" DESC
     LIMIT 100
   `;

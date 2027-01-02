@@ -227,14 +227,14 @@ export function FeedClient({
         : posts;
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6">
+    <div className="mx-auto max-w-6xl px-3 py-4 sm:px-6 sm:py-8">
       <div className="grid grid-cols-1 gap-6 lg:grid-cols-3">
-        <div className="space-y-6 lg:col-span-2">
+        <div className="space-y-4 sm:space-y-6 lg:col-span-2">
           <div>
             <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
               Chronological Feed · Newest First
             </p>
-            <h1 className="font-display text-3xl font-bold uppercase text-pitch-900">
+            <h1 className="font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
               Touchline Feed
             </h1>
             <p className="text-sm text-muted-foreground">
@@ -263,7 +263,7 @@ export function FeedClient({
           <div
             role="tablist"
             aria-label="Feed view"
-            className="flex flex-wrap gap-2 rounded-lg border bg-white p-1.5"
+            className="flex items-center gap-1.5 overflow-x-auto rounded-lg border bg-white p-1.5 sm:flex-wrap sm:gap-2"
           >
             <button
               type="button"
@@ -272,8 +272,8 @@ export function FeedClient({
               onClick={() => setActiveTab("all")}
               className={
                 activeTab === "all"
-                  ? "rounded-md bg-pitch-900 px-3.5 py-2 text-xs font-bold text-chalk"
-                  : "rounded-md px-3.5 py-2 text-xs font-semibold text-pitch-800 hover:bg-pitch-50"
+                  ? "shrink-0 whitespace-nowrap rounded-md bg-pitch-900 px-3 py-1.5 text-xs font-bold text-chalk sm:px-3.5 sm:py-2"
+                  : "shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold text-pitch-800 hover:bg-pitch-50 sm:px-3.5 sm:py-2"
               }
             >
               All Updates ({posts.length})
@@ -285,8 +285,8 @@ export function FeedClient({
               onClick={() => setActiveTab("following_players")}
               className={
                 activeTab === "following_players"
-                  ? "rounded-md bg-pitch-900 px-3.5 py-2 text-xs font-bold text-chalk"
-                  : "rounded-md px-3.5 py-2 text-xs font-semibold text-pitch-800 hover:bg-pitch-50"
+                  ? "shrink-0 whitespace-nowrap rounded-md bg-pitch-900 px-3 py-1.5 text-xs font-bold text-chalk sm:px-3.5 sm:py-2"
+                  : "shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold text-pitch-800 hover:bg-pitch-50 sm:px-3.5 sm:py-2"
               }
             >
               Following Players ({followingPlayersPosts.length})
@@ -298,8 +298,8 @@ export function FeedClient({
               onClick={() => setActiveTab("following_clubs")}
               className={
                 activeTab === "following_clubs"
-                  ? "rounded-md bg-pitch-900 px-3.5 py-2 text-xs font-bold text-chalk"
-                  : "rounded-md px-3.5 py-2 text-xs font-semibold text-pitch-800 hover:bg-pitch-50"
+                  ? "shrink-0 whitespace-nowrap rounded-md bg-pitch-900 px-3 py-1.5 text-xs font-bold text-chalk sm:px-3.5 sm:py-2"
+                  : "shrink-0 whitespace-nowrap rounded-md px-3 py-1.5 text-xs font-semibold text-pitch-800 hover:bg-pitch-50 sm:px-3.5 sm:py-2"
               }
             >
               Following Clubs ({followingClubsPosts.length})

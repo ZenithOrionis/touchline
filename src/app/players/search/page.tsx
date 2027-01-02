@@ -17,6 +17,7 @@ import {
 } from "@/lib/constants";
 import { matchesRegionFilter, parseRegion } from "@/lib/india-locations";
 import { RegionFilterSelects } from "@/components/shared/RegionSelector";
+import { MobileFilterWrapper } from "@/components/shared/MobileFilterWrapper";
 
 export const dynamic = "force-dynamic";
 
@@ -114,8 +115,17 @@ export default async function PlayerSearchPage({
       })
     );
 
+  const activeFilterCount = [
+    filters.position,
+    filters.ageGroup,
+    filters.foot,
+    activeState,
+    activeDistrict,
+    filters.availability,
+  ].filter(Boolean).length;
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
       <div>
         <div className="flex items-center gap-2">
           <Badge variant="success">
@@ -123,7 +133,7 @@ export default async function PlayerSearchPage({
             Verified Club Scouting
           </Badge>
         </div>
-        <h1 className="mt-1.5 font-display text-3xl font-bold uppercase text-pitch-900">
+        <h1 className="mt-1.5 font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
           Scout Players ({safePlayers.length})
         </h1>
         <p className="text-sm text-muted-foreground">
@@ -131,10 +141,11 @@ export default async function PlayerSearchPage({
         </p>
       </div>
 
-      <form
-        method="GET"
-        className="grid grid-cols-1 gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 lg:grid-cols-7"
-      >
+      <MobileFilterWrapper activeFilterCount={activeFilterCount} label="Filter players">
+        <form
+          method="GET"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7"
+        >
         <div>
           <label htmlFor="ps-pos" className="mb-1 block text-xs font-semibold">
             Position
@@ -225,7 +236,8 @@ export default async function PlayerSearchPage({
             <Link href="/players/search">Reset</Link>
           </Button>
         </div>
-      </form>
+        </form>
+      </MobileFilterWrapper>
 
       {safePlayers.length === 0 ? (
         <Card>
@@ -237,7 +249,7 @@ export default async function PlayerSearchPage({
         <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-3">
           {safePlayers.map((p) => (
             <Card key={p.id} className="hover:border-pitch-700/40 transition-colors">
-              <CardContent className="p-5 space-y-3">
+              <CardContent className="p-4 sm:p-5 space-y-3">
                 <div className="flex items-center gap-3">
                   <img
                     src={p.avatarUrl ?? ""}

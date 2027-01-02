@@ -53,8 +53,8 @@ export default async function HomePage() {
               Build a scouting card, track every application stage, and keep youth football protected
               with guardian-first safeguarding.
             </p>
-            <div className="mt-7 flex flex-wrap gap-3">
-              <Button asChild variant="accent" size="lg">
+            <div className="mt-6 flex flex-col gap-2.5 sm:mt-7 sm:flex-row sm:flex-wrap sm:gap-3">
+              <Button asChild variant="accent" size="lg" className="w-full sm:w-auto">
                 <Link href="/trials">
                   Browse Open Trials
                   <ArrowRight className="h-4 w-4" />
@@ -64,7 +64,7 @@ export default async function HomePage() {
                 asChild
                 variant="outline"
                 size="lg"
-                className="border-chalk/30 bg-pitch-800 text-chalk hover:bg-pitch-700 hover:text-chalk"
+                className="w-full sm:w-auto border-chalk/30 bg-pitch-800 text-chalk hover:bg-pitch-700 hover:text-chalk"
               >
                 <Link href="/signup">Create Free Account</Link>
               </Button>
@@ -72,7 +72,7 @@ export default async function HomePage() {
                 asChild
                 variant="ghost"
                 size="lg"
-                className="text-volt hover:bg-pitch-800 hover:text-volt"
+                className="w-full sm:w-auto text-volt hover:bg-pitch-800 hover:text-volt"
               >
                 <Link href="/login">Sign In</Link>
               </Button>
@@ -106,19 +106,19 @@ export default async function HomePage() {
       </section>
 
       {/* Open Trials Preview */}
-      <section className="mx-auto max-w-7xl px-4 py-12 sm:px-6">
-        <div className="mb-6 flex items-end justify-between gap-4">
-          <div>
+      <section className="mx-auto max-w-7xl px-4 py-10 sm:px-6 sm:py-12">
+        <div className="mb-6 flex flex-wrap items-end justify-between gap-2 sm:gap-4">
+          <div className="min-w-0">
             <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
               Live Opportunities
             </p>
-            <h2 className="font-display text-3xl font-bold uppercase text-pitch-900">
+            <h2 className="font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
               Upcoming Verified Trials
             </h2>
           </div>
           <Link
             href="/trials"
-            className="text-sm font-semibold text-pitch-800 underline underline-offset-4 hover:text-pitch-950"
+            className="shrink-0 whitespace-nowrap text-sm font-semibold text-pitch-800 underline underline-offset-4 hover:text-pitch-950"
           >
             All trials →
           </Link>
@@ -168,31 +168,31 @@ export default async function HomePage() {
       </section>
 
       {/* Verified Clubs */}
-      <section className="border-t bg-white py-12">
+      <section className="border-t bg-white py-10 sm:py-12">
         <div className="mx-auto max-w-7xl px-4 sm:px-6">
-          <div className="mb-6 flex items-end justify-between gap-4">
-            <div>
+          <div className="mb-6 flex flex-wrap items-end justify-between gap-2 sm:gap-4">
+            <div className="min-w-0">
               <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
                 Organisations
               </p>
-              <h2 className="font-display text-3xl font-bold uppercase text-pitch-900">
+              <h2 className="font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
                 Verified Clubs
               </h2>
             </div>
             <Link
               href="/clubs"
-              className="text-sm font-semibold text-pitch-800 underline underline-offset-4"
+              className="shrink-0 whitespace-nowrap text-sm font-semibold text-pitch-800 underline underline-offset-4"
             >
               Browse all clubs →
             </Link>
           </div>
 
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+          <div className="grid grid-cols-1 gap-3 sm:gap-4 sm:grid-cols-2 lg:grid-cols-4">
             {verifiedClubs.map((club) => (
               <Link
                 key={club.id}
                 href={`/clubs/${club.slug}`}
-                className="flex items-center gap-3 rounded-lg border p-4 transition-colors hover:border-pitch-800 hover:bg-pitch-50/50"
+                className="flex items-center gap-3 rounded-lg border p-3.5 sm:p-4 transition-colors hover:border-pitch-800 hover:bg-pitch-50/50"
               >
                 {club.crestUrl && (
                   <img
@@ -201,11 +201,11 @@ export default async function HomePage() {
                     className="h-12 w-12 shrink-0 rounded-md"
                   />
                 )}
-                <div className="min-w-0">
+                <div className="min-w-0 flex-1">
                   <div className="truncate font-display text-lg font-bold text-pitch-900">
                     {club.name}
                   </div>
-                  <div className="truncate text-xs text-muted-foreground">
+                  <div className="line-clamp-2 sm:truncate text-xs text-muted-foreground">
                     {club.league} · {club.region}
                   </div>
                 </div>

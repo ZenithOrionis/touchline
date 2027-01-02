@@ -69,16 +69,16 @@ export function ScoutingCardView({
   const isOpenToTrials = profile.availability === "OPEN_TO_TRIALS";
 
   return (
-    <div className="mx-auto max-w-5xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
       {/* Scouting Card Hero */}
       <div className="overflow-hidden rounded-xl border border-pitch-700 bg-pitch-900 text-chalk shadow-md">
-        <div className="pitch-grid p-6 sm:p-8">
-          <div className="flex flex-col gap-6 sm:flex-row sm:items-start sm:justify-between">
+        <div className="pitch-grid p-4 sm:p-8">
+          <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
               <img
                 src={profile.avatarUrl ?? ""}
                 alt={`${profile.displayName} avatar`}
-                className="h-24 w-24 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover object-top"
+                className="h-20 w-20 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover object-top sm:h-24 sm:w-24"
               />
               <div>
                 <div className="flex flex-wrap items-center gap-2">

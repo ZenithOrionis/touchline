@@ -8,6 +8,8 @@ import { canInteractWithDmMessage } from "@/lib/permissions";
 import {
   aggregateDmReactions,
   extractSafeUrlsFromText,
+  resolvePostClearMessagePreview,
+  shouldIncludeMessageAfterClear,
   sortDmConversationsForDirectory,
   type FriendConversationSummary,
 } from "@/lib/direct-messages";
@@ -129,5 +131,52 @@ describe("WhatsApp DM reactions, links, and directory sorting", () => {
     ]);
 
     expect(sorted.map((s) => s.friendUserId)).toEqual(["u4", "u2", "u3", "u1"]);
+  });
+
+  it("keeps starred and pinned messages after chat clear and returns null preview when no newer messages exist", () => {
+    const clearedAt = new Date("2027-01-01T10:00:00Z");
+
+    // Plain message before clear -> hidden
+    expect(
+      shouldIncludeMessageAfterClear({
+        createdAt: new Date("2027-01-01T09:00:00Z"),
+        clearedAt,
+        starredAt: null,
+        pinnedAt: null,
+        deletedAt: null,
+      })
+    ).toBe(false);
+
+    // Starred message before clear -> preserved
+    expect(
+      shouldIncludeMessageAfterClear({
+        createdAt: new Date("2027-01-01T09:00:00Z"),
+        clearedAt,
+        starredAt: new Date("2027-01-01T09:30:00Z"),
+        pinnedAt: null,
+        deletedAt: null,
+      })
+    ).toBe(true);
+
+    // Pinned non-deleted message before clear -> preserved
+    expect(
+      shouldIncludeMessageAfterClear({
+        createdAt: new Date("2027-01-01T09:00:00Z"),
+        clearedAt,
+        starredAt: null,
+        pinnedAt: new Date("2027-01-01T09:45:00Z"),
+        deletedAt: null,
+      })
+    ).toBe(true);
+
+    // Cleared chat without newer messages never prints "Chat cleared"
+    expect(
+      resolvePostClearMessagePreview({
+        hasLatest: false,
+        latestBody: null,
+        latestImageUrl: null,
+        latestDeletedAt: null,
+      })
+    ).toBeNull();
   });
 });

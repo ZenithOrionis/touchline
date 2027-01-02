@@ -574,7 +574,8 @@ export function MessagesClient({
               return {
                 ...f,
                 clearedAt: nowIso,
-                lastMessagePreview: "Chat cleared",
+                lastMessagePreview: null,
+                lastMessageAt: null,
                 unreadCount: 0,
                 markedUnread: false,
               };
@@ -585,7 +586,9 @@ export function MessagesClient({
 
     if (action === "clear") {
       if (selectedFriendId === friendUserId) {
-        setMessages([]);
+        setMessages((prev) =>
+          prev.filter((m) => !m.deleted && (m.starred || Boolean(m.pinnedAt)))
+        );
         setHasMoreOlder(false);
       }
       threadCacheRef.current.delete(friendUserId);
@@ -1129,28 +1132,52 @@ export function MessagesClient({
         onForwarded={handleForwardMessage}
       />
 
-      <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-2">
+      <div
+        className={cn(
+          "mx-auto max-w-6xl",
+          selectedFriendId
+            ? "px-0 py-0 sm:px-6 sm:py-6 sm:space-y-4"
+            : "px-3 py-4 sm:px-6 sm:py-6 space-y-3 sm:space-y-4"
+        )}
+      >
+        <div
+          className={cn(
+            "flex-wrap items-center justify-between gap-2",
+            selectedFriendId ? "hidden lg:flex" : "flex"
+          )}
+        >
           <div>
-            <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
+            <p className="text-[11px] font-bold uppercase tracking-wider text-pitch-700 sm:text-xs">
               Mutual Friends Messaging
             </p>
-            <h1 className="font-display text-3xl font-bold uppercase text-pitch-900">
+            <h1 className="font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
               Direct Messages
             </h1>
           </div>
-          <div className="inline-flex items-center gap-1.5 rounded-md border border-pitch-900/15 bg-pitch-50 px-3 py-1.5 text-xs text-pitch-900">
+          <div className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-pitch-900/15 bg-pitch-50 px-3 py-1.5 text-xs text-pitch-900">
             <ShieldCheck className="h-4 w-4 text-pitch-700" />
             <span>Friends who follow each other can message</span>
           </div>
         </div>
 
-        <Card className="overflow-hidden">
-          <div className="grid min-h-[640px] grid-cols-1 lg:grid-cols-12">
+        <Card
+          className={cn(
+            "overflow-hidden",
+            selectedFriendId && "rounded-none border-x-0 border-b-0 sm:rounded-lg sm:border"
+          )}
+        >
+          <div
+            className={cn(
+              "grid grid-cols-1 lg:grid-cols-12",
+              selectedFriendId
+                ? "h-[calc(100dvh-3.75rem)] lg:h-[680px]"
+                : "min-h-[calc(100dvh-10.5rem)] lg:h-[680px]"
+            )}
+          >
             {/* Left Sidebar: Friends, Pin/Archive/Unread/Starred Tabs */}
             <aside
               className={cn(
-                "border-b lg:col-span-4 lg:border-b-0 lg:border-r bg-white flex flex-col",
+                "border-b lg:col-span-4 lg:border-b-0 lg:border-r bg-white flex flex-col min-h-0",
                 selectedFriendId ? "hidden lg:flex" : "flex"
               )}
             >
@@ -1481,7 +1508,7 @@ export function MessagesClient({
             {/* Right Pane: Active Conversation */}
             <section
               className={cn(
-                "lg:col-span-8 flex flex-col bg-chalk/40 relative",
+                "lg:col-span-8 flex flex-col min-h-0 bg-chalk/40 relative",
                 selectedFriendId ? "flex" : "hidden lg:flex"
               )}
             >
@@ -1498,15 +1525,15 @@ export function MessagesClient({
               ) : (
                 <>
                   {/* Thread Header */}
-                  <div className="relative flex items-center justify-between gap-2 border-b bg-white px-4 py-3">
-                    <div className="flex items-center gap-2.5 min-w-0">
+                  <div className="relative flex items-center justify-between gap-2 border-b bg-white px-2.5 py-2.5 sm:px-4 sm:py-3">
+                    <div className="flex items-center gap-2 min-w-0 flex-1">
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon"
                         aria-label="Back to friends list"
                         onClick={() => setSelectedFriendId(null)}
-                        className="lg:hidden h-8 w-8"
+                        className="lg:hidden h-8 w-8 shrink-0"
                       >
                         <ArrowLeft className="h-4 w-4" />
                       </Button>
@@ -1514,39 +1541,39 @@ export function MessagesClient({
                         <img
                           src={activeFriend.avatarUrl}
                           alt=""
-                          className="h-9 w-9 shrink-0 rounded-lg border object-cover object-top"
+                          className="h-8 w-8 sm:h-9 sm:w-9 shrink-0 rounded-lg border object-cover object-top"
                         />
                       )}
-                      <div className="min-w-0">
-                        <div className="flex items-center gap-2">
+                      <div className="min-w-0 flex-1">
+                        <div className="flex items-center gap-1.5 min-w-0">
                           {activeFriend.href ? (
                             <Link
                               href={activeFriend.href}
-                              className="truncate font-display text-lg font-bold text-pitch-900 hover:underline"
+                              className="truncate font-display text-base sm:text-lg font-bold text-pitch-900 hover:underline"
                             >
                               {activeFriend.displayName}
                             </Link>
                           ) : (
-                            <span className="truncate font-display text-lg font-bold text-pitch-900">
+                            <span className="truncate font-display text-base sm:text-lg font-bold text-pitch-900">
                               {activeFriend.displayName}
                             </span>
                           )}
-                          <Badge variant="secondary" className="text-[10px]">
+                          <Badge variant="secondary" className="hidden sm:inline-flex text-[10px] shrink-0">
                             {activeFriend.badge}
                           </Badge>
                           {activeFriend.muted && (
-                            <BellOff className="h-3.5 w-3.5 text-muted-foreground" aria-label="Notifications muted" />
+                            <BellOff className="h-3.5 w-3.5 shrink-0 text-muted-foreground" aria-label="Notifications muted" />
                           )}
                         </div>
-                        <p className="text-[11px] text-muted-foreground">
+                        <p className="truncate text-[10px] sm:text-[11px] text-muted-foreground">
                           {canSend
-                            ? "Friends · Mutual Follow"
-                            : "Read-only · Follow each other again to send messages"}
+                            ? `${activeFriend.badge} · Mutual Follow`
+                            : "Read-only · Follow each other again to send"}
                         </p>
                       </div>
                     </div>
 
-                    <div className="flex items-center gap-1">
+                    <div className="flex items-center gap-0.5 sm:gap-1 shrink-0">
                       <Button
                         type="button"
                         variant={threadSearchOpen ? "secondary" : "ghost"}
@@ -1797,7 +1824,7 @@ export function MessagesClient({
                         el.scrollHeight - el.scrollTop - el.clientHeight;
                       setShowScrollBottom(distFromBottom > 180);
                     }}
-                    className="flex-1 space-y-3 overflow-y-auto p-4 max-h-[460px]"
+                    className="flex-1 min-h-0 space-y-3 overflow-y-auto px-3 py-3 sm:p-4"
                   >
                     {hasMoreOlder && !threadSearchQuery && (
                       <div className="flex justify-center">
@@ -2046,7 +2073,7 @@ export function MessagesClient({
                                 <div
                                   data-dm-popover
                                   className={cn(
-                                    "z-30 mt-1 w-56 rounded-xl border bg-white p-1.5 shadow-xl text-xs space-y-1",
+                                    "z-30 mt-1 w-56 max-w-[calc(100vw-2rem)] rounded-xl border bg-white p-1.5 shadow-xl text-xs space-y-1",
                                     msg.isMine ? "self-end" : "self-start"
                                   )}
                                 >

@@ -6,6 +6,7 @@ import { Badge } from "@/components/ui/badge";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { NonPaymentNotice } from "@/components/trials/NonPaymentNotice";
+import { MobileFilterWrapper } from "@/components/shared/MobileFilterWrapper";
 import { RegionFilterSelects } from "@/components/shared/RegionSelector";
 import { COMPETITION_LEVELS, POSITIONS } from "@/lib/constants";
 import { matchesRegionFilter, parseRegion } from "@/lib/india-locations";
@@ -88,19 +89,28 @@ export default async function TrialsListPage({
     return true;
   });
 
+  const activeFilterCount = [
+    activeState,
+    activeDistrict,
+    filters.position,
+    filters.ageGroup,
+    filters.level,
+    filters.dateFrom,
+  ].filter(Boolean).length;
+
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-4 sm:space-y-6">
       <div className="flex flex-col gap-3 sm:flex-row sm:items-end sm:justify-between">
         <div>
           <p className="text-xs font-bold uppercase tracking-wider text-pitch-700">
             Verified Opportunities
           </p>
-          <h1 className="font-display text-3xl font-bold uppercase text-pitch-900">
+          <h1 className="font-display text-2xl font-bold uppercase text-pitch-900 sm:text-3xl">
             Open Football Trials ({filtered.length})
           </h1>
         </div>
         {user?.role === "CLUB_ADMIN" && (
-          <Button asChild variant="accent" size="sm">
+          <Button asChild variant="accent" size="sm" className="w-full sm:w-auto">
             <Link href="/trials/new">Post New Trial</Link>
           </Button>
         )}
@@ -108,11 +118,12 @@ export default async function TrialsListPage({
 
       <NonPaymentNotice />
 
-      {/* Filter Form (GET searchParams) */}
-      <form
-        method="GET"
-        className="grid grid-cols-1 gap-3 rounded-lg border bg-white p-4 sm:grid-cols-2 lg:grid-cols-7"
-      >
+      {/* Filter Form (GET searchParams) - collapsed by default on mobile */}
+      <MobileFilterWrapper activeFilterCount={activeFilterCount} label="Filter Trials">
+        <form
+          method="GET"
+          className="grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-7"
+        >
         <RegionFilterSelects
           idPrefix="f-region"
           initialState={activeState}
@@ -195,7 +206,8 @@ export default async function TrialsListPage({
             <Link href="/trials">Reset</Link>
           </Button>
         </div>
-      </form>
+        </form>
+      </MobileFilterWrapper>
 
       {filtered.length === 0 ? (
         <Card>
@@ -247,9 +259,10 @@ export default async function TrialsListPage({
                   </span>
                 </div>
 
-                <p className="text-xs font-medium text-pitch-900">
-                  Positions: {trial.positionsWanted} · Deadline: {formatDateShort(trial.deadline)}
-                </p>
+                <div className="flex flex-wrap items-center gap-x-2 gap-y-1 text-xs font-medium text-pitch-900">
+                  <span>Positions: {trial.positionsWanted}</span>
+                  <span className="whitespace-nowrap">· Deadline: {formatDateShort(trial.deadline)}</span>
+                </div>
 
                 <div className="pt-1">
                   <Button asChild size="sm">

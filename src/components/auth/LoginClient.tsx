@@ -103,11 +103,11 @@ export function LoginClient() {
               </div>
             </div>
 
-            <div className="flex flex-wrap items-center justify-between gap-3">
-              <Button type="submit" disabled={loading}>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:justify-between">
+              <Button type="submit" disabled={loading} className="w-full sm:w-auto">
                 {loading ? "Signing in..." : "Sign in"}
               </Button>
-              <p className="text-sm text-muted-foreground">
+              <p className="text-center sm:text-left text-sm text-muted-foreground">
                 New to Touchline?{" "}
                 <Link href="/signup" className="font-semibold text-pitch-900 underline">
                   Create an account

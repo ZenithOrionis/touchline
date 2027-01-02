@@ -61,10 +61,10 @@ export default async function ClubPage({
   const isFollowing = Boolean(followRow);
 
   return (
-    <div className="mx-auto max-w-6xl px-4 py-8 sm:px-6 space-y-6">
+    <div className="mx-auto max-w-6xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
       {/* Club Header */}
       <div className="overflow-hidden rounded-xl border border-pitch-700 bg-pitch-900 text-chalk shadow-md">
-        <div className="pitch-grid p-6 sm:p-8">
+        <div className="pitch-grid p-4 sm:p-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
             <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
               {club.crestUrl && (

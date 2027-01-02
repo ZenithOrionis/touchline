@@ -148,3 +148,30 @@ export function sortDmConversationsForDirectory(
     return a.displayName.localeCompare(b.displayName);
   });
 }
+
+/** Starred and pinned non-deleted messages survive clearing a chat. */
+export function shouldIncludeMessageAfterClear(input: {
+  createdAt: Date;
+  clearedAt: Date | null;
+  starredAt: Date | null;
+  pinnedAt: Date | null;
+  deletedAt: Date | null;
+}): boolean {
+  if (!input.clearedAt) return true;
+  if (input.createdAt.getTime() > input.clearedAt.getTime()) return true;
+  if (input.starredAt !== null) return true;
+  if (input.pinnedAt !== null && input.deletedAt === null) return true;
+  return false;
+}
+
+/** Resolve directory preview text cleanly without showing a "Chat cleared" placeholder. */
+export function resolvePostClearMessagePreview(input: {
+  hasLatest: boolean;
+  latestBody: string | null;
+  latestImageUrl: string | null;
+  latestDeletedAt: Date | string | null;
+}): string | null {
+  if (!input.hasLatest) return null;
+  if (input.latestDeletedAt) return "Message deleted";
+  return input.latestBody || (input.latestImageUrl ? "Sent a photo" : null);
+}

@@ -38,18 +38,18 @@ export default async function ClubsDirectoryPage() {
       <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
         {clubs.map((club) => (
           <Card key={club.id} className="hover:border-pitch-800/40 transition-colors">
-            <CardHeader className="pb-3">
-              <div className="flex items-start justify-between gap-3">
-                <div className="flex items-center gap-3">
+            <CardHeader className="p-4 sm:p-5 pb-3">
+              <div className="flex flex-col gap-2.5 sm:flex-row sm:items-start sm:justify-between">
+                <div className="flex items-center gap-3 min-w-0">
                   {club.crestUrl && (
                     <img
                       src={club.crestUrl}
                       alt={`${club.name} crest`}
-                      className="h-14 w-14 rounded-lg border"
+                      className="h-12 w-12 sm:h-14 sm:w-14 shrink-0 rounded-lg border"
                     />
                   )}
-                  <div>
-                    <CardTitle className="text-2xl">
+                  <div className="min-w-0 flex-1">
+                    <CardTitle className="text-xl sm:text-2xl break-words">
                       <Link href={`/clubs/${club.slug}`} className="hover:underline">
                         {club.name}
                       </Link>
@@ -60,26 +60,28 @@ export default async function ClubsDirectoryPage() {
                   </div>
                 </div>
 
-                {club.verificationStatus === "VERIFIED" ? (
-                  <Badge variant="success">
-                    <CheckCircle2 className="h-3 w-3" />
-                    Verified
-                  </Badge>
-                ) : club.verificationStatus === "PENDING" ? (
-                  <Badge variant="warning">
-                    <Clock className="h-3 w-3" />
-                    Pending
-                  </Badge>
-                ) : (
-                  <Badge variant="outline">
-                    <ShieldAlert className="h-3 w-3" />
-                    Unverified
-                  </Badge>
-                )}
+                <div className="self-start shrink-0">
+                  {club.verificationStatus === "VERIFIED" ? (
+                    <Badge variant="success">
+                      <CheckCircle2 className="h-3 w-3" />
+                      Verified
+                    </Badge>
+                  ) : club.verificationStatus === "PENDING" ? (
+                    <Badge variant="warning">
+                      <Clock className="h-3 w-3" />
+                      Pending
+                    </Badge>
+                  ) : (
+                    <Badge variant="outline">
+                      <ShieldAlert className="h-3 w-3" />
+                      Unverified
+                    </Badge>
+                  )}
+                </div>
               </div>
             </CardHeader>
-            <CardContent className="space-y-3 text-sm">
-              <p className="line-clamp-2 text-muted-foreground">{club.description}</p>
+            <CardContent className="p-4 pt-0 sm:p-5 sm:pt-0 space-y-3 text-sm">
+              <p className="text-muted-foreground break-words">{club.description}</p>
               <div className="flex flex-wrap items-center gap-4 text-xs font-medium text-pitch-900">
                 <span className="inline-flex items-center gap-1">
                   <MapPin className="h-3.5 w-3.5 text-pitch-700" />

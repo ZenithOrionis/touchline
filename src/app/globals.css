@@ -27,12 +27,27 @@
     @apply border-border;
   }
 
+  html,
+  body {
+    overflow-x: clip;
+    -webkit-tap-highlight-color: transparent;
+  }
+
   body {
     @apply bg-chalk text-foreground font-sans antialiased;
   }
 
   h1, h2, h3, .font-condensed {
     @apply font-display tracking-tight;
+  }
+
+  /* Prevent iOS/Android mobile browsers from auto-zooming on focused <16px inputs */
+  @media (max-width: 639px) {
+    input,
+    select,
+    textarea {
+      font-size: 16px !important;
+    }
   }
 }
 
