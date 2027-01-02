@@ -33,13 +33,13 @@ export function PostsSectionClient({
 
   return (
     <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle className="text-2xl uppercase text-pitch-900">
+      <CardHeader className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+        <CardTitle className="text-xl uppercase text-pitch-900 sm:text-2xl">
           {title} ({posts.length})
         </CardTitle>
         {headerAction}
       </CardHeader>
-      <CardContent className="space-y-4">
+      <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0 space-y-4">
         {posts.length === 0 ? (
           <p className="text-sm text-muted-foreground">{emptyMessage}</p>
         ) : (

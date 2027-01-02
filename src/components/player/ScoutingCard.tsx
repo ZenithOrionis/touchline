@@ -69,18 +69,18 @@ export function ScoutingCardView({
   const isOpenToTrials = profile.availability === "OPEN_TO_TRIALS";
 
   return (
-    <div className="mx-auto max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
+    <div className="mx-auto w-full min-w-0 max-w-5xl px-3.5 py-5 sm:px-6 sm:py-8 space-y-5 sm:space-y-6">
       {/* Scouting Card Hero */}
       <div className="overflow-hidden rounded-xl border border-pitch-700 bg-pitch-900 text-chalk shadow-md">
         <div className="pitch-grid p-4 sm:p-8">
           <div className="flex flex-col gap-5 sm:flex-row sm:items-start sm:justify-between">
-            <div className="flex flex-col gap-4 sm:flex-row sm:items-center">
+            <div className="flex flex-col gap-4 sm:flex-row sm:items-center min-w-0">
               <img
                 src={profile.avatarUrl ?? ""}
                 alt={`${profile.displayName} avatar`}
-                className="h-20 w-20 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover object-top sm:h-24 sm:w-24"
+                className="h-20 w-20 shrink-0 rounded-xl border-2 border-volt/70 bg-pitch-800 object-cover object-top sm:h-24 sm:w-24"
               />
-              <div>
+              <div className="min-w-0">
                 <div className="flex flex-wrap items-center gap-2">
                   <Badge variant="accent" className="text-xs font-extrabold">
                     {profile.primaryPosition}
@@ -104,13 +104,13 @@ export function ScoutingCardView({
                   </Badge>
                 </div>
 
-                <h1 className="mt-2 font-display text-3xl font-extrabold uppercase tracking-tight sm:text-4xl">
+                <h1 className="mt-2 font-display text-2xl font-extrabold uppercase tracking-tight break-words sm:text-4xl">
                   {profile.displayName}
                 </h1>
 
-                <div className="mt-1.5 flex flex-wrap items-center gap-x-4 gap-y-1 text-sm text-chalk/80">
-                  <span className="inline-flex items-center gap-1">
-                    <MapPin className="h-4 w-4 text-volt" />
+                <div className="mt-1.5 flex flex-wrap items-center gap-x-3 gap-y-1 text-xs sm:text-sm text-chalk/80">
+                  <span className="inline-flex items-center gap-1 break-words">
+                    <MapPin className="h-4 w-4 shrink-0 text-volt" />
                     {profile.region}
                   </span>
                   <span>Age Group: {profile.ageGroup}</span>
@@ -222,73 +222,113 @@ export function ScoutingCardView({
 
       {/* Football CV: Playing History */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-2xl uppercase text-pitch-900">
+        <CardHeader className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <CardTitle className="text-xl uppercase text-pitch-900 sm:text-2xl">
             Playing History
           </CardTitle>
           {isOwner && (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="self-start sm:self-auto">
               <Link href="/profile/edit#career">Manage History</Link>
             </Button>
           )}
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
           {career.length === 0 ? (
             <p className="text-sm text-muted-foreground">No playing history added yet.</p>
           ) : (
-            <div className="overflow-x-auto">
-              <table className="w-full text-left text-sm">
-                <thead>
-                  <tr className="border-b text-xs uppercase tracking-wider text-muted-foreground">
-                    <th className="py-2 pr-4">Club</th>
-                    <th className="py-2 pr-4">Season</th>
-                    <th className="py-2 pr-4">Level</th>
-                    <th className="py-2 pr-3 text-right">Apps</th>
-                    <th className="py-2 pr-3 text-right">Goals</th>
-                    <th className="py-2 pr-3 text-right">Assists</th>
-                    <th className="py-2 text-right">Clean Sheets</th>
-                  </tr>
-                </thead>
-                <tbody>
-                  {career.map((row) => (
-                    <tr key={row.id} className="border-b last:border-b-0">
-                      <td className="py-3 pr-4 font-semibold text-pitch-900">{row.clubName}</td>
-                      <td className="py-3 pr-4">{row.season}</td>
-                      <td className="py-3 pr-4 text-muted-foreground">{row.competitionLevel}</td>
-                      <td className="py-3 pr-3 text-right font-medium">{row.appearances}</td>
-                      <td className="py-3 pr-3 text-right font-medium">{row.goals}</td>
-                      <td className="py-3 pr-3 text-right font-medium">{row.assists}</td>
-                      <td className="py-3 text-right font-medium">{row.cleanSheets}</td>
+            <>
+              {/* Mobile card layout so all stats stay readable without clipping */}
+              <div className="space-y-3 md:hidden">
+                {career.map((row) => (
+                  <div key={row.id} className="rounded-lg border p-3.5 space-y-2.5">
+                    <div className="flex flex-wrap items-start justify-between gap-2">
+                      <div className="min-w-0">
+                        <p className="font-semibold text-pitch-900 break-words">
+                          {row.clubName}
+                        </p>
+                        <p className="text-xs text-muted-foreground">
+                          {row.competitionLevel}
+                        </p>
+                      </div>
+                      <Badge variant="outline">{row.season}</Badge>
+                    </div>
+                    <div className="grid grid-cols-4 gap-2 rounded-md bg-pitch-50/70 px-2.5 py-2 text-center">
+                      <div>
+                        <p className="text-[10px] uppercase text-muted-foreground">Apps</p>
+                        <p className="text-sm font-bold text-pitch-900">{row.appearances}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase text-muted-foreground">Goals</p>
+                        <p className="text-sm font-bold text-pitch-900">{row.goals}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase text-muted-foreground">Assists</p>
+                        <p className="text-sm font-bold text-pitch-900">{row.assists}</p>
+                      </div>
+                      <div>
+                        <p className="text-[10px] uppercase text-muted-foreground">CS</p>
+                        <p className="text-sm font-bold text-pitch-900">{row.cleanSheets}</p>
+                      </div>
+                    </div>
+                  </div>
+                ))}
+              </div>
+
+              {/* Desktop table layout */}
+              <div className="hidden md:block overflow-x-auto">
+                <table className="w-full text-left text-sm">
+                  <thead>
+                    <tr className="border-b text-xs uppercase tracking-wider text-muted-foreground">
+                      <th className="py-2 pr-4">Club</th>
+                      <th className="py-2 pr-4">Season</th>
+                      <th className="py-2 pr-4">Level</th>
+                      <th className="py-2 pr-3 text-right">Apps</th>
+                      <th className="py-2 pr-3 text-right">Goals</th>
+                      <th className="py-2 pr-3 text-right">Assists</th>
+                      <th className="py-2 text-right">Clean Sheets</th>
                     </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
+                  </thead>
+                  <tbody>
+                    {career.map((row) => (
+                      <tr key={row.id} className="border-b last:border-b-0">
+                        <td className="py-3 pr-4 font-semibold text-pitch-900">{row.clubName}</td>
+                        <td className="py-3 pr-4">{row.season}</td>
+                        <td className="py-3 pr-4 text-muted-foreground">{row.competitionLevel}</td>
+                        <td className="py-3 pr-3 text-right font-medium">{row.appearances}</td>
+                        <td className="py-3 pr-3 text-right font-medium">{row.goals}</td>
+                        <td className="py-3 pr-3 text-right font-medium">{row.assists}</td>
+                        <td className="py-3 text-right font-medium">{row.cleanSheets}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+              </div>
+            </>
           )}
         </CardContent>
       </Card>
 
       {/* Achievements */}
       <Card>
-        <CardHeader className="flex flex-row items-center justify-between">
-          <CardTitle className="text-2xl uppercase text-pitch-900">
+        <CardHeader className="flex flex-col gap-2 p-4 sm:flex-row sm:items-center sm:justify-between sm:p-6">
+          <CardTitle className="text-xl uppercase text-pitch-900 sm:text-2xl">
             Achievements & Highlights
           </CardTitle>
           {isOwner && (
-            <Button asChild variant="outline" size="sm">
+            <Button asChild variant="outline" size="sm" className="self-start sm:self-auto">
               <Link href="/profile/edit#achievements">Add Achievement</Link>
             </Button>
           )}
         </CardHeader>
-        <CardContent>
+        <CardContent className="p-4 pt-0 sm:p-6 sm:pt-0">
           {achievements.length === 0 ? (
             <p className="text-sm text-muted-foreground">No achievements posted yet.</p>
           ) : (
-            <div className="grid grid-cols-1 gap-4 md:grid-cols-2">
+            <div className="grid grid-cols-1 gap-3 sm:gap-4 md:grid-cols-2">
               {achievements.map((item) => (
-                <div key={item.id} className="rounded-lg border p-4 space-y-2">
+                <div key={item.id} className="min-w-0 rounded-lg border p-3.5 sm:p-4 space-y-2">
                   <div className="flex flex-wrap items-start justify-between gap-2">
-                    <h3 className="font-display text-lg font-bold text-pitch-900">
+                    <h3 className="font-display text-lg font-bold text-pitch-900 break-words">
                       {item.title}
                     </h3>
                     {item.confirmedClubName ? (
@@ -303,7 +343,7 @@ export function ScoutingCardView({
                   <p className="text-xs text-muted-foreground">
                     {formatDateShort(item.date)}
                   </p>
-                  <p className="text-sm text-foreground">{item.description}</p>
+                  <p className="text-sm text-foreground break-words">{item.description}</p>
                   {item.imageUrl && (
                     <ZoomableImage
                       src={item.imageUrl}

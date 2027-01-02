@@ -58,6 +58,13 @@
       max-height: 100dvh;
       overflow: hidden;
     }
+
+    main:has([data-dm-shell]) {
+      display: flex;
+      flex-direction: column;
+      min-height: 0;
+      flex: 1 1 0%;
+    }
   }
 }
 
