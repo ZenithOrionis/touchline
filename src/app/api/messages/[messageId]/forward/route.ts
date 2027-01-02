@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canInteractWithDmMessage, canMessageFriend } from "@/lib/permissions";
@@ -10,6 +10,7 @@ import {
   findOrCreateConversation,
   orderUserPair,
 } from "@/lib/direct-messages";
+import { sendDmPushNotification } from "@/lib/push";
 
 export async function POST(
   request: Request,
@@ -134,6 +135,14 @@ export async function POST(
         : user.playerDisplayName ?? "A friend";
 
     const delivered: Array<{ peerUserId: string; conversationId: string; messageId: string }> = [];
+    const pushTargets: Array<{
+      recipientUserId: string;
+      senderUserId: string;
+      senderName: string;
+      conversationId: string;
+      body: string;
+      hasImage: boolean;
+    }> = [];
 
     await Promise.all(
       allowedPeers.map(async (peer) => {
@@ -175,6 +184,17 @@ export async function POST(
           messageId: created.id,
         });
 
+        if (!pref?.muted) {
+          pushTargets.push({
+            recipientUserId: peer.id,
+            senderUserId: user.id,
+            senderName,
+            conversationId: conv.id,
+            body: source.body,
+            hasImage: Boolean(source.imageUrl),
+          });
+        }
+
         if (!pref?.muted && !existingNotif) {
           await prisma.notification.create({
             data: {
@@ -196,6 +216,14 @@ export async function POST(
         }
       })
     );
+
+    if (pushTargets.length > 0) {
+      after(async () => {
+        await Promise.allSettled(
+          pushTargets.map((target) => sendDmPushNotification(target))
+        );
+      });
+    }
 
     return NextResponse.json({ ok: true, deliveredCount: delivered.length, delivered });
   } catch (err) {

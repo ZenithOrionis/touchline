@@ -13,6 +13,8 @@ import {
 } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
+import { PushNotificationBanner } from "@/components/shared/PushNotificationBanner";
+import { detachCurrentDevicePushOnLogout } from "@/lib/push-client";
 import { cn } from "@/lib/utils";
 
 export interface NavUserSummary {
@@ -89,6 +91,7 @@ export function NavbarClient({
   }
 
   async function handleLogout() {
+    await detachCurrentDevicePushOnLogout();
     await fetch("/api/auth/logout", { method: "POST" });
     setMobileOpen(false);
     router.push("/");
@@ -207,6 +210,9 @@ export function NavbarClient({
           </button>
         </div>
       </div>
+
+      {/* Browser Push notification permission prompt for signed-in users */}
+      {user && pathname !== "/messages" && <PushNotificationBanner variant="banner" />}
 
       {/* Pending guardian consent safeguard notice */}
       {user?.role === "PLAYER" && user.consentStatus === "PENDING" && (

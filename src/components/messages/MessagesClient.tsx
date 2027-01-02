@@ -38,6 +38,7 @@ import { Card } from "@/components/ui/card";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
+import { PushNotificationBanner } from "@/components/shared/PushNotificationBanner";
 import { ZoomableImage } from "@/components/shared/ZoomableImage";
 import { ForwardMessageDialog } from "@/components/messages/ForwardMessageDialog";
 import { ThreadInfoDrawer } from "@/components/messages/ThreadInfoDrawer";
@@ -1174,9 +1175,12 @@ export function MessagesClient({
               Direct Messages
             </h1>
           </div>
-          <div className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-pitch-900/15 bg-pitch-50 px-3 py-1.5 text-xs text-pitch-900">
-            <ShieldCheck className="h-4 w-4 text-pitch-700" />
-            <span>Friends who follow each other can message</span>
+          <div className="flex items-center gap-2">
+            <PushNotificationBanner variant="compact" />
+            <div className="hidden sm:inline-flex items-center gap-1.5 rounded-md border border-pitch-900/15 bg-pitch-50 px-3 py-1.5 text-xs text-pitch-900">
+              <ShieldCheck className="h-4 w-4 text-pitch-700" />
+              <span>Friends who follow each other can message</span>
+            </div>
           </div>
         </div>
 

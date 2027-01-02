@@ -1,4 +1,4 @@
-import { NextResponse } from "next/server";
+import { NextResponse, after } from "next/server";
 import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canAccessDirectMessages, canMessageFriend } from "@/lib/permissions";
@@ -17,6 +17,7 @@ import {
   parseOptionalDateParam,
 } from "@/lib/http";
 import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
+import { sendDmPushNotification } from "@/lib/push";
 
 export async function GET(
   request: Request,
@@ -236,6 +237,19 @@ export async function POST(
           })
         : Promise.resolve(null),
     ]);
+
+    if (!peerPref?.muted) {
+      after(async () => {
+        await sendDmPushNotification({
+          recipientUserId: peer.id,
+          senderUserId: user.id,
+          senderName,
+          conversationId: conversation.id,
+          body: parsed.data.body,
+          hasImage: Boolean(parsed.data.imageUrl),
+        });
+      });
+    }
 
     return NextResponse.json(
       {

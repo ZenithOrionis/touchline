@@ -308,3 +308,15 @@ export const forwardMessageSchema = z.object({
     .min(1, "Select at least one friend")
     .max(10, "You can forward to at most 10 friends at once"),
 });
+
+export const pushSubscriptionSchema = z.object({
+  endpoint: z.string().trim().url().max(1500),
+  keys: z.object({
+    p256dh: z.string().trim().min(10).max(500),
+    auth: z.string().trim().min(6).max(200),
+  }),
+});
+
+export const pushUnsubscribeSchema = z.object({
+  endpoint: z.string().trim().url().max(1500).optional(),
+});

@@ -7,6 +7,7 @@ import { Bell, CheckCheck } from "lucide-react";
 import { Button } from "@/components/ui/button";
 import { Badge } from "@/components/ui/badge";
 import { Card, CardContent } from "@/components/ui/card";
+import { PushNotificationBanner } from "@/components/shared/PushNotificationBanner";
 import { formatDateShort } from "@/lib/utils";
 
 interface NotificationItem {
@@ -62,6 +63,8 @@ export function NotificationsClient({
           </Button>
         )}
       </div>
+
+      <PushNotificationBanner variant="card" />
 
       {notifications.length === 0 ? (
         <Card>
