@@ -308,3 +308,15 @@ export const forwardMessageSchema = z.object({
     .min(1, "Select at least one friend")
     .max(10, "You can forward to at most 10 friends at once"),
 });
+
+export const verifyOtpSchema = z.object({
+  challengeId: z.string().trim().min(1, "Verification challenge ID is required"),
+  otp: z
+    .string()
+    .trim()
+    .regex(/^\d{6}$/, "Please enter the 6-digit verification code"),
+});
+
+export const resendOtpSchema = z.object({
+  challengeId: z.string().trim().min(1, "Verification challenge ID is required"),
+});
