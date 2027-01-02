@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { ALLOWED_DM_REACTION_EMOJIS } from "./direct-messages-shared";
 import {
   APPLICATION_STATUSES,
   AVAILABILITY_OPTIONS,
@@ -273,4 +274,37 @@ export const editDirectMessageSchema = z.object({
     .trim()
     .min(1, "Message cannot be empty")
     .max(2000, "Message must be 2000 characters or fewer"),
+});
+
+export { ALLOWED_DM_REACTION_EMOJIS };
+
+export const conversationPreferenceSchema = z.object({
+  action: z.enum([
+    "pin",
+    "unpin",
+    "archive",
+    "unarchive",
+    "mute",
+    "unmute",
+    "mark_unread",
+    "mark_read",
+    "clear",
+  ]),
+});
+
+export const messageActionSchema = z
+  .object({
+    action: z.enum(["star", "unstar", "pin", "unpin", "react", "delete_for_me"]),
+    emoji: z.enum(ALLOWED_DM_REACTION_EMOJIS).optional(),
+  })
+  .refine(
+    (v) => v.action !== "react" || Boolean(v.emoji),
+    "Emoji is required when reacting to a message"
+  );
+
+export const forwardMessageSchema = z.object({
+  targetUserIds: z
+    .array(z.string().min(1))
+    .min(1, "Select at least one friend")
+    .max(10, "You can forward to at most 10 friends at once"),
 });

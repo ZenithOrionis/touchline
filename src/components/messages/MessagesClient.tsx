@@ -2,18 +2,32 @@
 
 import * as React from "react";
 import Link from "next/link";
-import { useRouter } from "next/navigation";
 import {
+  Archive,
+  ArchiveRestore,
+  ArrowDown,
   ArrowLeft,
+  Bell,
+  BellOff,
   Check,
   CheckCheck,
+  ChevronDown,
+  Copy,
+  Eraser,
+  Forward,
   ImagePlus,
+  MailOpen,
   MessageSquare,
+  MoreVertical,
   Pencil,
+  Pin,
+  PinOff,
   Reply,
   Search,
   Send,
   ShieldCheck,
+  SmilePlus,
+  Star,
   Trash2,
   UserPlus,
   Users,
@@ -26,19 +40,62 @@ import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 import { ImageCropDialog } from "@/components/shared/ImageCropDialog";
 import { ZoomableImage } from "@/components/shared/ZoomableImage";
+import { ForwardMessageDialog } from "@/components/messages/ForwardMessageDialog";
+import { ThreadInfoDrawer } from "@/components/messages/ThreadInfoDrawer";
 import { uploadImageFile } from "@/lib/upload-client";
 import { cn, formatDateShort } from "@/lib/utils";
-import type {
-  DirectMessageDTO,
-  FollowBackCandidate,
-  FriendConversationSummary,
-} from "@/lib/direct-messages";
+import {
+  ALLOWED_DM_REACTION_EMOJIS,
+  sortDmConversationsForDirectory,
+  type DirectMessageDTO,
+  type FollowBackCandidate,
+  type FriendConversationSummary,
+  type StarredMessageItem,
+} from "@/lib/direct-messages-shared";
 
-type FilterMode = "all" | "unread" | "friends";
+type FilterMode = "all" | "unread" | "starred" | "archived";
+type ChatPreferenceAction =
+  | "pin"
+  | "unpin"
+  | "archive"
+  | "unarchive"
+  | "mute"
+  | "unmute"
+  | "mark_unread"
+  | "mark_read"
+  | "clear";
 
 function formatMsgTime(iso: string): string {
   const d = new Date(iso);
   return d.toLocaleTimeString("en-GB", { hour: "2-digit", minute: "2-digit" });
+}
+
+function renderMessageTextWithSafeLinks(text: string, isMine: boolean) {
+  const urlRegex = /(https:\/\/[^\s<>"{}|\\^`[\]]+)/gi;
+  const parts = text.split(urlRegex);
+  return parts.map((part, idx) => {
+    if (/^https:\/\/[^\s<>"{}|\\^`[\]]+$/i.test(part)) {
+      const cleaned = part.replace(/[.,!?;:)\]]+$/, "");
+      const trailing = part.slice(cleaned.length);
+      return (
+        <React.Fragment key={idx}>
+          <a
+            href={cleaned}
+            target="_blank"
+            rel="noopener noreferrer"
+            className={cn(
+              "underline break-all",
+              isMine ? "text-volt hover:text-volt/85" : "text-pitch-800 hover:text-pitch-900"
+            )}
+          >
+            {cleaned}
+          </a>
+          {trailing}
+        </React.Fragment>
+      );
+    }
+    return <React.Fragment key={idx}>{part}</React.Fragment>;
+  });
 }
 
 export function MessagesClient({
@@ -47,6 +104,7 @@ export function MessagesClient({
   initialFollowBackCandidates = [],
   initialSelectedFriendId,
   initialMessages,
+  initialHasMoreOlder = false,
   initialCanSend,
   initialClearedUnread = 0,
 }: {
@@ -55,10 +113,10 @@ export function MessagesClient({
   initialFollowBackCandidates?: FollowBackCandidate[];
   initialSelectedFriendId: string | null;
   initialMessages: DirectMessageDTO[];
+  initialHasMoreOlder?: boolean;
   initialCanSend: boolean;
   initialClearedUnread?: number;
 }) {
-  const router = useRouter();
   const [friends, setFriends] = React.useState<FriendConversationSummary[]>(initialFriends);
   const [followBackCandidates, setFollowBackCandidates] = React.useState<
     FollowBackCandidate[]
@@ -70,6 +128,8 @@ export function MessagesClient({
     initialSelectedFriendId
   );
   const [messages, setMessages] = React.useState<DirectMessageDTO[]>(initialMessages);
+  const [hasMoreOlder, setHasMoreOlder] = React.useState(initialHasMoreOlder);
+  const [loadingOlder, setLoadingOlder] = React.useState(false);
   const [canSend, setCanSend] = React.useState(initialCanSend);
   const [loadingThread, setLoadingThread] = React.useState(false);
 
@@ -79,6 +139,7 @@ export function MessagesClient({
       {
         conversationId: string | null;
         canSend: boolean;
+        hasMoreOlder: boolean;
         messages: DirectMessageDTO[];
       }
     >
@@ -91,6 +152,7 @@ export function MessagesClient({
           initialFriends.find((f) => f.friendUserId === initialSelectedFriendId)
             ?.conversationId ?? null,
         canSend: initialCanSend,
+        hasMoreOlder: initialHasMoreOlder,
         messages: initialMessages,
       });
     }
@@ -100,7 +162,6 @@ export function MessagesClient({
           detail: { clearedCount: initialClearedUnread },
         })
       );
-      router.refresh();
     }
     // Seed initial thread cache once on mount
     // eslint-disable-next-line react-hooks/exhaustive-deps
@@ -108,6 +169,8 @@ export function MessagesClient({
 
   const [search, setSearch] = React.useState("");
   const [filterMode, setFilterMode] = React.useState<FilterMode>("all");
+  const [starredGlobal, setStarredGlobal] = React.useState<StarredMessageItem[]>([]);
+  const [loadingStarredGlobal, setLoadingStarredGlobal] = React.useState(false);
 
   const [draft, setDraft] = React.useState("");
   const [imageUrl, setImageUrl] = React.useState("");
@@ -119,7 +182,24 @@ export function MessagesClient({
   const [editDraft, setEditDraft] = React.useState("");
   const [error, setError] = React.useState<string | null>(null);
 
+  // WhatsApp UI controls
+  const [threadSearchOpen, setThreadSearchOpen] = React.useState(false);
+  const [threadSearchQuery, setThreadSearchQuery] = React.useState("");
+  const [infoDrawerTab, setInfoDrawerTab] = React.useState<
+    "starred" | "media" | "links" | null
+  >(null);
+  const [headerMenuOpen, setHeaderMenuOpen] = React.useState(false);
+  const [sidebarMenuFriendId, setSidebarMenuFriendId] = React.useState<string | null>(null);
+  const [confirmClearFriendId, setConfirmClearFriendId] = React.useState<string | null>(null);
+  const [reactPickerMsgId, setReactPickerMsgId] = React.useState<string | null>(null);
+  const [forwardTargetMsg, setForwardTargetMsg] = React.useState<DirectMessageDTO | null>(null);
+  const [copiedMsgId, setCopiedMsgId] = React.useState<string | null>(null);
+  const [highlightedMsgId, setHighlightedMsgId] = React.useState<string | null>(null);
+  const [pinnedBannerIndex, setPinnedBannerIndex] = React.useState(0);
+  const [showScrollBottom, setShowScrollBottom] = React.useState(false);
+
   const fileInputRef = React.useRef<HTMLInputElement>(null);
+  const messagesScrollRef = React.useRef<HTMLDivElement>(null);
   const bottomRef = React.useRef<HTMLDivElement>(null);
   const lastLocalMutationRef = React.useRef(0);
   const prevViewerIdRef = React.useRef(viewerId);
@@ -132,10 +212,14 @@ export function MessagesClient({
       setFollowBackCandidates(initialFollowBackCandidates);
       setSelectedFriendId(initialSelectedFriendId);
       setMessages(initialMessages);
+      setHasMoreOlder(initialHasMoreOlder);
       setCanSend(initialCanSend);
       setReplyTo(null);
       setEditingId(null);
       setError(null);
+      setInfoDrawerTab(null);
+      setThreadSearchOpen(false);
+      setThreadSearchQuery("");
       threadCacheRef.current.clear();
       if (initialSelectedFriendId) {
         threadCacheRef.current.set(initialSelectedFriendId, {
@@ -143,6 +227,7 @@ export function MessagesClient({
             initialFriends.find((f) => f.friendUserId === initialSelectedFriendId)
               ?.conversationId ?? null,
           canSend: initialCanSend,
+          hasMoreOlder: initialHasMoreOlder,
           messages: initialMessages,
         });
       }
@@ -153,6 +238,7 @@ export function MessagesClient({
     initialFollowBackCandidates,
     initialSelectedFriendId,
     initialMessages,
+    initialHasMoreOlder,
     initialCanSend,
   ]);
 
@@ -160,14 +246,42 @@ export function MessagesClient({
     () => friends.find((f) => f.friendUserId === selectedFriendId) ?? null,
     [friends, selectedFriendId]
   );
+
   const unreadMapRef = React.useRef<Map<string, number>>(new Map());
   React.useEffect(() => {
     unreadMapRef.current = new Map(friends.map((f) => [f.friendUserId, f.unreadCount]));
   }, [friends]);
 
+  const shouldAutoScrollRef = React.useRef(true);
   React.useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    if (shouldAutoScrollRef.current) {
+      bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+    }
   }, [messages.length, selectedFriendId]);
+
+  const pinnedMessages = React.useMemo(
+    () =>
+      messages
+        .filter((m) => !m.deleted && Boolean(m.pinnedAt))
+        .sort((a, b) => (b.pinnedAt ?? "").localeCompare(a.pinnedAt ?? "")),
+    [messages]
+  );
+
+  React.useEffect(() => {
+    if (pinnedBannerIndex >= pinnedMessages.length) {
+      setPinnedBannerIndex(0);
+    }
+  }, [pinnedBannerIndex, pinnedMessages.length]);
+
+  const scrollToMessage = React.useCallback((messageId: string) => {
+    const el = document.getElementById(`dm-msg-${messageId}`);
+    if (!el) return;
+    el.scrollIntoView({ behavior: "smooth", block: "center" });
+    setHighlightedMsgId(messageId);
+    window.setTimeout(() => {
+      setHighlightedMsgId((cur) => (cur === messageId ? null : cur));
+    }, 1800);
+  }, []);
 
   const loadThread = React.useCallback(
     async (friendUserId: string, silent = false) => {
@@ -195,16 +309,28 @@ export function MessagesClient({
           typeof data.canSend === "boolean"
             ? data.canSend
             : (threadCacheRef.current.get(friendUserId)?.canSend ?? true);
+        const loadedMore = Boolean(data.hasMoreOlder);
         const loadedConvId =
           typeof data.conversationId === "string" ? data.conversationId : null;
+        const meta = data.threadMeta as
+          | {
+              pinnedAt?: string | null;
+              archivedAt?: string | null;
+              muted?: boolean;
+              markedUnread?: boolean;
+              clearedAt?: string | null;
+            }
+          | undefined;
 
         threadCacheRef.current.set(friendUserId, {
           conversationId: loadedConvId,
           canSend: loadedCanSend,
+          hasMoreOlder: loadedMore,
           messages: loadedMessages,
         });
 
         setMessages(loadedMessages);
+        setHasMoreOlder(loadedMore);
         if (typeof data.canSend === "boolean") {
           setCanSend(data.canSend);
         }
@@ -214,14 +340,25 @@ export function MessagesClient({
           serverCleared > 0 ? serverCleared : (unreadMapRef.current.get(friendUserId) ?? 0);
 
         setFriends((prev) =>
-          prev.map((f) =>
-            f.friendUserId === friendUserId
-              ? {
-                  ...f,
-                  unreadCount: 0,
-                  conversationId: loadedConvId ?? f.conversationId,
-                }
-              : f
+          sortDmConversationsForDirectory(
+            prev.map((f) =>
+              f.friendUserId === friendUserId
+                ? {
+                    ...f,
+                    unreadCount: 0,
+                    markedUnread: false,
+                    conversationId: loadedConvId ?? f.conversationId,
+                    ...(meta
+                      ? {
+                          pinnedAt: meta.pinnedAt ?? f.pinnedAt,
+                          archivedAt: meta.archivedAt ?? f.archivedAt,
+                          muted: typeof meta.muted === "boolean" ? meta.muted : f.muted,
+                          clearedAt: meta.clearedAt ?? f.clearedAt,
+                        }
+                      : {}),
+                  }
+                : f
+            )
           )
         );
         if (clearedFromFriend > 0) {
@@ -230,7 +367,6 @@ export function MessagesClient({
               detail: { clearedCount: clearedFromFriend },
             })
           );
-          router.refresh();
         }
       } catch {
         if (!silent) setError("Network error loading messages");
@@ -238,7 +374,7 @@ export function MessagesClient({
         if (!silent) setLoadingThread(false);
       }
     },
-    [viewerId, router]
+    [viewerId]
   );
 
   const refreshDirectory = React.useCallback(async () => {
@@ -256,25 +392,42 @@ export function MessagesClient({
         setFollowBackCandidates(data.followBackCandidates);
       }
     } catch {
-      // Ignore background refresh network error
+      // Ignore background refresh error
     }
   }, []);
 
-  // Sequential non-overlapping background sync when tab is visible
+  const loadGlobalStarred = React.useCallback(async () => {
+    setLoadingStarredGlobal(true);
+    try {
+      const res = await fetch("/api/messages/starred", { cache: "no-store" });
+      if (!res.ok) return;
+      const data = (await res.json()) as { starred?: StarredMessageItem[] };
+      if (Array.isArray(data.starred)) {
+        setStarredGlobal(data.starred);
+      }
+    } finally {
+      setLoadingStarredGlobal(false);
+    }
+  }, []);
+
+  // Fast, low-overhead sync: refresh active thread + directory only when tab is visible
   React.useEffect(() => {
     let cancelled = false;
     let timeoutId: number | undefined;
     let inFlight = false;
+    let cycle = 0;
 
     async function tick() {
       if (cancelled) return;
       if (!inFlight && document.visibilityState === "visible") {
         inFlight = true;
+        cycle += 1;
         try {
-          await Promise.all([
-            selectedFriendId ? loadThread(selectedFriendId, true) : Promise.resolve(),
-            refreshDirectory(),
-          ]);
+          await loadThread(selectedFriendId ?? "", true);
+          // Refresh directory every other tick when a thread is already open to cut DB calls in half
+          if (!selectedFriendId || cycle % 2 === 0) {
+            await refreshDirectory();
+          }
         } finally {
           inFlight = false;
         }
@@ -282,13 +435,13 @@ export function MessagesClient({
       if (!cancelled) {
         timeoutId = window.setTimeout(() => {
           void tick();
-        }, 7000);
+        }, 5500);
       }
     }
 
     timeoutId = window.setTimeout(() => {
       void tick();
-    }, 7000);
+    }, 5500);
 
     return () => {
       cancelled = true;
@@ -297,22 +450,285 @@ export function MessagesClient({
   }, [selectedFriendId, loadThread, refreshDirectory]);
 
   async function selectFriend(friendUserId: string) {
+    shouldAutoScrollRef.current = true;
     setSelectedFriendId(friendUserId);
     setReplyTo(null);
     setEditingId(null);
     setError(null);
+    setHeaderMenuOpen(false);
+    setSidebarMenuFriendId(null);
+    setReactPickerMsgId(null);
+    setThreadSearchOpen(false);
+    setThreadSearchQuery("");
+    setInfoDrawerTab(null);
 
     const cached = threadCacheRef.current.get(friendUserId);
     if (cached) {
       setMessages(cached.messages);
       setCanSend(cached.canSend);
+      setHasMoreOlder(cached.hasMoreOlder);
       setLoadingThread(false);
       void loadThread(friendUserId, true);
       return;
     }
 
     setMessages([]);
+    setHasMoreOlder(false);
     await loadThread(friendUserId);
+  }
+
+  async function handleLoadOlder() {
+    if (!selectedFriendId || loadingOlder || messages.length === 0) return;
+    const oldestIso = messages[0]?.createdAt;
+    if (!oldestIso) return;
+    shouldAutoScrollRef.current = false;
+    setLoadingOlder(true);
+    try {
+      const res = await fetch(
+        `/api/messages/with/${selectedFriendId}?before=${encodeURIComponent(oldestIso)}`,
+        { cache: "no-store" }
+      );
+      if (!res.ok) return;
+      const data = await res.json();
+      const older = Array.isArray(data.messages)
+        ? (data.messages as DirectMessageDTO[])
+        : [];
+      setHasMoreOlder(Boolean(data.hasMoreOlder));
+      if (older.length > 0) {
+        setMessages((prev) => {
+          const existingIds = new Set(prev.map((m) => m.id));
+          const merged = [...older.filter((m) => !existingIds.has(m.id)), ...prev];
+          const cached = threadCacheRef.current.get(selectedFriendId);
+          if (cached) {
+            threadCacheRef.current.set(selectedFriendId, {
+              ...cached,
+              hasMoreOlder: Boolean(data.hasMoreOlder),
+              messages: merged,
+            });
+          }
+          return merged;
+        });
+      }
+    } finally {
+      setLoadingOlder(false);
+    }
+  }
+
+  async function handleChatPreference(friendUserId: string, action: ChatPreferenceAction) {
+    lastLocalMutationRef.current = Date.now();
+    setHeaderMenuOpen(false);
+    setSidebarMenuFriendId(null);
+    setConfirmClearFriendId(null);
+    setError(null);
+
+    const prevFriends = friends;
+    const prevMessages = messages;
+    const nowIso = new Date().toISOString();
+
+    setFriends((prev) =>
+      sortDmConversationsForDirectory(
+        prev.map((f) => {
+          if (f.friendUserId !== friendUserId) return f;
+          switch (action) {
+            case "pin":
+              return { ...f, pinnedAt: nowIso };
+            case "unpin":
+              return { ...f, pinnedAt: null };
+            case "archive":
+              return { ...f, archivedAt: nowIso, pinnedAt: null };
+            case "unarchive":
+              return { ...f, archivedAt: null };
+            case "mute":
+              return { ...f, muted: true };
+            case "unmute":
+              return { ...f, muted: false };
+            case "mark_unread":
+              return { ...f, markedUnread: true };
+            case "mark_read":
+              return { ...f, markedUnread: false, unreadCount: 0 };
+            case "clear":
+              return {
+                ...f,
+                clearedAt: nowIso,
+                lastMessagePreview: "Chat cleared",
+                unreadCount: 0,
+                markedUnread: false,
+              };
+          }
+        })
+      )
+    );
+
+    if (action === "clear") {
+      if (selectedFriendId === friendUserId) {
+        setMessages([]);
+        setHasMoreOlder(false);
+      }
+      threadCacheRef.current.delete(friendUserId);
+    }
+
+    try {
+      const res = await fetch(`/api/messages/with/${friendUserId}/preferences`, {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ action }),
+      });
+      if (!res.ok) {
+        const data = await res.json().catch(() => ({}));
+        setFriends(prevFriends);
+        if (action === "clear" && selectedFriendId === friendUserId) {
+          setMessages(prevMessages);
+        }
+        setError(data.error ?? "Failed to update chat settings");
+        return;
+      }
+      if (action === "mark_read" || action === "clear") {
+        window.dispatchEvent(
+          new CustomEvent("touchline:dm-read", { detail: { clearedCount: 1 } })
+        );
+      }
+    } catch {
+      setFriends(prevFriends);
+      if (action === "clear" && selectedFriendId === friendUserId) {
+        setMessages(prevMessages);
+      }
+      setError("Network error updating chat settings");
+    }
+  }
+
+  async function handleMessageAction(
+    messageId: string,
+    payload: {
+      action: "star" | "unstar" | "pin" | "unpin" | "react" | "delete_for_me";
+      emoji?: (typeof ALLOWED_DM_REACTION_EMOJIS)[number];
+    }
+  ) {
+    lastLocalMutationRef.current = Date.now();
+    setReactPickerMsgId(null);
+    setError(null);
+
+    const prevMessages = messages;
+    const nowIso = new Date().toISOString();
+
+    setMessages((prev) => {
+      let next: DirectMessageDTO[];
+      if (payload.action === "delete_for_me") {
+        next = prev.filter((m) => m.id !== messageId);
+      } else {
+        next = prev.map((m) => {
+          if (m.id !== messageId) return m;
+          if (payload.action === "star") return { ...m, starred: true };
+          if (payload.action === "unstar") return { ...m, starred: false };
+          if (payload.action === "pin") {
+            return { ...m, pinnedAt: nowIso, pinnedByUserId: viewerId };
+          }
+          if (payload.action === "unpin") {
+            return { ...m, pinnedAt: null, pinnedByUserId: null };
+          }
+          if (payload.action === "react" && payload.emoji) {
+            const emoji = payload.emoji;
+            const currentMine = m.reactions.find((r) => r.reactedByMe);
+            let nextReactions = m.reactions
+              .map((r) => {
+                if (!r.reactedByMe) return r;
+                return { ...r, count: r.count - 1, reactedByMe: false };
+              })
+              .filter((r) => r.count > 0);
+            if (!currentMine || currentMine.emoji !== emoji) {
+              const targetIdx = nextReactions.findIndex((r) => r.emoji === emoji);
+              if (targetIdx >= 0) {
+                const target = nextReactions[targetIdx]!;
+                nextReactions[targetIdx] = {
+                  ...target,
+                  count: target.count + 1,
+                  reactedByMe: true,
+                };
+              } else {
+                nextReactions = [
+                  ...nextReactions,
+                  { emoji, count: 1, reactedByMe: true },
+                ];
+              }
+            }
+            return { ...m, reactions: nextReactions };
+          }
+          return m;
+        });
+      }
+
+      if (selectedFriendId) {
+        const cached = threadCacheRef.current.get(selectedFriendId);
+        if (cached) {
+          threadCacheRef.current.set(selectedFriendId, { ...cached, messages: next });
+        }
+      }
+      return next;
+    });
+
+    try {
+      const res = await fetch(`/api/messages/${messageId}/action`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(payload),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        setMessages(prevMessages);
+        setError(data.error ?? "Action failed");
+        return;
+      }
+
+      if (payload.action === "react" && Array.isArray(data.reactions)) {
+        setMessages((prev) =>
+          prev.map((m) =>
+            m.id === messageId ? { ...m, reactions: data.reactions } : m
+          )
+        );
+      }
+      if (payload.action === "pin" && selectedFriendId) {
+        // Sync if an older pinned message was displaced past the 3-pin cap
+        void loadThread(selectedFriendId, true);
+      }
+      if (filterMode === "starred") {
+        void loadGlobalStarred();
+      }
+    } catch {
+      setMessages(prevMessages);
+      setError("Network error updating message");
+    }
+  }
+
+  async function handleForwardMessage(targetUserIds: string[]): Promise<boolean> {
+    if (!forwardTargetMsg) return false;
+    try {
+      const res = await fetch(`/api/messages/${forwardTargetMsg.id}/forward`, {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ targetUserIds }),
+      });
+      if (!res.ok) return false;
+      void refreshDirectory();
+      if (selectedFriendId && targetUserIds.includes(selectedFriendId)) {
+        void loadThread(selectedFriendId, true);
+      }
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
+  async function handleCopyMessage(msg: DirectMessageDTO) {
+    const textToCopy = msg.body || msg.imageUrl || "";
+    if (!textToCopy) return;
+    try {
+      await navigator.clipboard.writeText(textToCopy);
+      setCopiedMsgId(msg.id);
+      window.setTimeout(() => {
+        setCopiedMsgId((cur) => (cur === msg.id ? null : cur));
+      }, 1500);
+    } catch {
+      // Clipboard blocked
+    }
   }
 
   async function handleFollowBack(candidate: FollowBackCandidate) {
@@ -332,6 +748,11 @@ export function MessagesClient({
       lastMessagePreview: null,
       lastMessageAt: null,
       unreadCount: 0,
+      pinnedAt: null,
+      archivedAt: null,
+      muted: false,
+      markedUnread: false,
+      clearedAt: null,
     };
 
     setFollowBackCandidates((prev) =>
@@ -340,10 +761,11 @@ export function MessagesClient({
     setFriends((prev) =>
       prev.some((f) => f.friendUserId === candidate.userId)
         ? prev
-        : [optimisticFriend, ...prev]
+        : sortDmConversationsForDirectory([optimisticFriend, ...prev])
     );
     setSelectedFriendId(candidate.userId);
     setMessages([]);
+    setHasMoreOlder(false);
     setCanSend(true);
     setLoadingThread(false);
 
@@ -397,6 +819,7 @@ export function MessagesClient({
     const text = draft.trim();
     if (!text && !imageUrl) return;
 
+    shouldAutoScrollRef.current = true;
     lastLocalMutationRef.current = Date.now();
     const tempId = `temp-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`;
     const targetFriendId = selectedFriendId;
@@ -412,6 +835,11 @@ export function MessagesClient({
       body: text,
       imageUrl: attachedImg,
       deleted: false,
+      forwarded: false,
+      pinnedAt: null,
+      pinnedByUserId: null,
+      starred: false,
+      reactions: [],
       editedAt: null,
       readAt: null,
       createdAt: new Date().toISOString(),
@@ -431,14 +859,18 @@ export function MessagesClient({
     setReplyTo(null);
     setMessages((prev) => [...prev, optimistic]);
     setFriends((prev) =>
-      prev.map((f) =>
-        f.friendUserId === targetFriendId
-          ? {
-              ...f,
-              lastMessagePreview: text || "Sent a photo",
-              lastMessageAt: optimistic.createdAt,
-            }
-          : f
+      sortDmConversationsForDirectory(
+        prev.map((f) =>
+          f.friendUserId === targetFriendId
+            ? {
+                ...f,
+                archivedAt: null,
+                markedUnread: false,
+                lastMessagePreview: text || "Sent a photo",
+                lastMessageAt: optimistic.createdAt,
+              }
+            : f
+        )
       )
     );
 
@@ -481,20 +913,23 @@ export function MessagesClient({
         threadCacheRef.current.set(targetFriendId, {
           conversationId: data.conversationId ?? activeFriend?.conversationId ?? null,
           canSend: true,
+          hasMoreOlder,
           messages: next,
         });
         return next;
       });
       setFriends((prev) =>
-        prev.map((f) =>
-          f.friendUserId === targetFriendId
-            ? {
-                ...f,
-                conversationId: data.conversationId ?? f.conversationId,
-                lastMessagePreview: confirmed.body || "Sent a photo",
-                lastMessageAt: confirmed.createdAt,
-              }
-            : f
+        sortDmConversationsForDirectory(
+          prev.map((f) =>
+            f.friendUserId === targetFriendId
+              ? {
+                  ...f,
+                  conversationId: data.conversationId ?? f.conversationId,
+                  lastMessagePreview: confirmed.body || "Sent a photo",
+                  lastMessageAt: confirmed.createdAt,
+                }
+              : f
+          )
         )
       );
     } catch {
@@ -551,13 +986,22 @@ export function MessagesClient({
     }
   }
 
-  async function handleDeleteMessage(messageId: string) {
+  async function handleDeleteMessageForEveryone(messageId: string) {
     lastLocalMutationRef.current = Date.now();
     const prevMessages = messages;
     setMessages((prev) =>
       prev.map((m) =>
         m.id === messageId
-          ? { ...m, body: "This message was deleted", imageUrl: null, deleted: true }
+          ? {
+              ...m,
+              body: "This message was deleted",
+              imageUrl: null,
+              deleted: true,
+              pinnedAt: null,
+              pinnedByUserId: null,
+              starred: false,
+              reactions: [],
+            }
           : m
       )
     );
@@ -590,11 +1034,33 @@ export function MessagesClient({
     }
   }
 
+  const archivedCount = React.useMemo(
+    () => friends.filter((f) => Boolean(f.archivedAt)).length,
+    [friends]
+  );
+
+  const activeChatsCount = friends.length - archivedCount;
+  const totalUnread = React.useMemo(
+    () =>
+      friends.reduce(
+        (s, f) =>
+          s + (f.archivedAt ? 0 : f.unreadCount > 0 ? f.unreadCount : f.markedUnread ? 1 : 0),
+        0
+      ),
+    [friends]
+  );
+
   const filteredFriends = React.useMemo(() => {
     const q = search.trim().toLowerCase();
     return friends.filter((f) => {
-      if (filterMode === "unread" && f.unreadCount === 0) return false;
-      if (filterMode === "friends" && !f.isMutualFriend) return false;
+      if (filterMode === "archived") {
+        if (!f.archivedAt) return false;
+      } else if (filterMode === "unread") {
+        if (f.archivedAt || (f.unreadCount === 0 && !f.markedUnread)) return false;
+      } else {
+        if (f.archivedAt) return false;
+      }
+
       if (!q) return true;
       return (
         f.displayName.toLowerCase().includes(q) ||
@@ -604,7 +1070,16 @@ export function MessagesClient({
     });
   }, [friends, filterMode, search]);
 
-  const totalUnread = friends.reduce((s, f) => s + f.unreadCount, 0);
+  const visibleMessages = React.useMemo(() => {
+    const q = threadSearchQuery.trim().toLowerCase();
+    if (!threadSearchOpen || !q) return messages;
+    return messages.filter(
+      (m) => !m.deleted && m.body.toLowerCase().includes(q)
+    );
+  }, [messages, threadSearchOpen, threadSearchQuery]);
+
+  const currentPinnedMsg =
+    pinnedMessages[pinnedBannerIndex] ?? pinnedMessages[0] ?? null;
 
   return (
     <>
@@ -619,6 +1094,14 @@ export function MessagesClient({
         onConfirm={(croppedFile) => {
           void handleImageUpload(croppedFile);
         }}
+      />
+
+      <ForwardMessageDialog
+        key={forwardTargetMsg?.id ?? "none"}
+        message={forwardTargetMsg}
+        friends={friends}
+        onClose={() => setForwardTargetMsg(null)}
+        onForwarded={handleForwardMessage}
       />
 
       <div className="mx-auto max-w-6xl px-4 py-6 sm:px-6 space-y-4">
@@ -638,8 +1121,8 @@ export function MessagesClient({
         </div>
 
         <Card className="overflow-hidden">
-          <div className="grid min-h-[600px] grid-cols-1 lg:grid-cols-12">
-            {/* Left Sidebar: Friends & Conversations */}
+          <div className="grid min-h-[640px] grid-cols-1 lg:grid-cols-12">
+            {/* Left Sidebar: Friends, Pin/Archive/Unread/Starred Tabs */}
             <aside
               className={cn(
                 "border-b lg:col-span-4 lg:border-b-0 lg:border-r bg-white flex flex-col",
@@ -652,23 +1135,29 @@ export function MessagesClient({
                   <Input
                     value={search}
                     onChange={(e) => setSearch(e.target.value)}
-                    placeholder="Search friends..."
-                    aria-label="Search friends"
+                    placeholder="Search chats..."
+                    aria-label="Search chats"
                     className="h-9 pl-8 text-xs"
                   />
                 </div>
-                <div className="flex gap-1.5">
+                <div className="flex flex-wrap gap-1.5">
                   {(
                     [
-                      { key: "all", label: `All (${friends.length})` },
+                      { key: "all", label: `Chats (${activeChatsCount})` },
                       { key: "unread", label: `Unread (${totalUnread})` },
-                      { key: "friends", label: "Mutual Friends" },
+                      { key: "starred", label: "Starred" },
+                      { key: "archived", label: `Archived (${archivedCount})` },
                     ] as const
                   ).map((tab) => (
                     <button
                       key={tab.key}
                       type="button"
-                      onClick={() => setFilterMode(tab.key)}
+                      onClick={() => {
+                        setFilterMode(tab.key);
+                        if (tab.key === "starred") {
+                          void loadGlobalStarred();
+                        }
+                      }}
                       className={cn(
                         "rounded-md px-2.5 py-1 text-[11px] font-semibold transition-colors",
                         filterMode === tab.key
@@ -683,118 +1172,279 @@ export function MessagesClient({
               </div>
 
               <div className="flex-1 divide-y overflow-y-auto">
-                {followBackCandidates.length > 0 && (
-                  <div className="bg-pitch-50/50 p-3 space-y-2">
+                {filterMode === "starred" ? (
+                  <div className="p-3 space-y-2">
                     <p className="text-[11px] font-bold uppercase tracking-wider text-pitch-700">
-                      Followed You · Follow Back
+                      Starred Messages Across Chats
                     </p>
-                    <div className="space-y-2">
-                      {followBackCandidates.map((cand) => (
-                        <div
-                          key={cand.userId}
-                          className="flex items-center justify-between gap-2 rounded-md border bg-white px-2.5 py-2"
+                    {loadingStarredGlobal ? (
+                      <p className="py-6 text-center text-xs text-muted-foreground">
+                        Loading starred messages...
+                      </p>
+                    ) : starredGlobal.length === 0 ? (
+                      <p className="py-8 text-center text-xs text-muted-foreground">
+                        No starred messages yet. Tap the star button on any message to save it here.
+                      </p>
+                    ) : (
+                      starredGlobal.map((item) => (
+                        <button
+                          key={item.id}
+                          type="button"
+                          onClick={() => {
+                            setFilterMode("all");
+                            void selectFriend(item.peerUserId).then(() => {
+                              window.setTimeout(() => scrollToMessage(item.id), 150);
+                            });
+                          }}
+                          className="w-full rounded-md border bg-pitch-50/40 p-2.5 text-left text-xs hover:bg-pitch-50"
                         >
-                          <div className="flex items-center gap-2 min-w-0">
-                            {cand.avatarUrl ? (
-                              <img
-                                src={cand.avatarUrl}
-                                alt=""
-                                className="h-8 w-8 shrink-0 rounded-md border object-cover object-top"
-                              />
-                            ) : (
-                              <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border bg-pitch-900 text-[10px] font-bold text-volt">
-                                {cand.displayName.slice(0, 2).toUpperCase()}
-                              </div>
-                            )}
-                            <div className="min-w-0">
-                              <p className="truncate text-xs font-semibold text-pitch-900">
-                                {cand.displayName}
-                              </p>
-                              <p className="truncate text-[10px] text-muted-foreground">
-                                {cand.badge}
-                                {cand.region ? ` · ${cand.region}` : ""}
-                              </p>
-                            </div>
+                          <div className="flex items-center justify-between gap-2">
+                            <span className="font-semibold text-pitch-900 truncate">
+                              {item.peerDisplayName}
+                            </span>
+                            <span className="text-[10px] text-muted-foreground">
+                              {formatDateShort(item.createdAt)}
+                            </span>
                           </div>
-                          <Button
-                            type="button"
-                            size="sm"
-                            variant="outline"
-                            disabled={followingCandidateId === cand.userId}
-                            onClick={() => void handleFollowBack(cand)}
-                            className="h-7 shrink-0 gap-1 px-2 text-[11px]"
-                          >
-                            <UserPlus className="h-3 w-3" />
-                            Follow Back
-                          </Button>
-                        </div>
-                      ))}
-                    </div>
-                  </div>
-                )}
-
-                {filteredFriends.length === 0 ? (
-                  <div className="p-6 text-center text-xs text-muted-foreground space-y-2">
-                    <Users className="mx-auto h-7 w-7 text-pitch-700/60" />
-                    <p>
-                      {friends.length === 0
-                        ? "You have no mutual friends yet. Follow players or clubs and have them follow you back to unlock DMs."
-                        : "No friends match this filter."}
-                    </p>
-                    <Button asChild size="sm" variant="outline">
-                      <Link href="/feed">Discover Players on Feed</Link>
-                    </Button>
+                          <p className="mt-1 line-clamp-2 text-muted-foreground">
+                            {item.isMine ? "You: " : ""}
+                            {item.body || "Photo attachment"}
+                          </p>
+                        </button>
+                      ))
+                    )}
                   </div>
                 ) : (
-                  filteredFriends.map((friend) => {
-                    const active = friend.friendUserId === selectedFriendId;
-                    return (
-                      <button
-                        key={friend.friendUserId}
-                        type="button"
-                        onClick={() => void selectFriend(friend.friendUserId)}
-                        className={cn(
-                          "flex w-full items-start gap-3 p-3.5 text-left transition-colors hover:bg-pitch-50/70",
-                          active && "bg-pitch-50 border-l-4 border-l-pitch-800"
-                        )}
-                      >
-                        {friend.avatarUrl ? (
-                          <img
-                            src={friend.avatarUrl}
-                            alt=""
-                            className="h-10 w-10 shrink-0 rounded-lg border object-cover object-top"
-                          />
-                        ) : (
-                          <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-pitch-900 text-xs font-bold text-volt">
-                            {friend.displayName.slice(0, 2).toUpperCase()}
-                          </div>
-                        )}
-                        <div className="min-w-0 flex-1">
-                          <div className="flex items-center justify-between gap-2">
-                            <span className="truncate font-semibold text-sm text-pitch-900">
-                              {friend.displayName}
-                            </span>
-                            {friend.lastMessageAt && (
-                              <span className="shrink-0 text-[10px] text-muted-foreground">
-                                {formatDateShort(friend.lastMessageAt)}
-                              </span>
-                            )}
-                          </div>
-                          <div className="mt-0.5 flex items-center justify-between gap-2">
-                            <p className="truncate text-xs text-muted-foreground">
-                              {friend.lastMessagePreview ??
-                                `${friend.badge}${friend.region ? ` · ${friend.region}` : ""}`}
-                            </p>
-                            {friend.unreadCount > 0 && (
-                              <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-volt px-1.5 text-[10px] font-bold text-volt-dark">
-                                {friend.unreadCount}
-                              </span>
-                            )}
-                          </div>
+                  <>
+                    {filterMode === "all" && followBackCandidates.length > 0 && (
+                      <div className="bg-pitch-50/50 p-3 space-y-2">
+                        <p className="text-[11px] font-bold uppercase tracking-wider text-pitch-700">
+                          Followed You · Follow Back
+                        </p>
+                        <div className="space-y-2">
+                          {followBackCandidates.map((cand) => (
+                            <div
+                              key={cand.userId}
+                              className="flex items-center justify-between gap-2 rounded-md border bg-white px-2.5 py-2"
+                            >
+                              <div className="flex items-center gap-2 min-w-0">
+                                {cand.avatarUrl ? (
+                                  <img
+                                    src={cand.avatarUrl}
+                                    alt=""
+                                    className="h-8 w-8 shrink-0 rounded-md border object-cover object-top"
+                                  />
+                                ) : (
+                                  <div className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md border bg-pitch-900 text-[10px] font-bold text-volt">
+                                    {cand.displayName.slice(0, 2).toUpperCase()}
+                                  </div>
+                                )}
+                                <div className="min-w-0">
+                                  <p className="truncate text-xs font-semibold text-pitch-900">
+                                    {cand.displayName}
+                                  </p>
+                                  <p className="truncate text-[10px] text-muted-foreground">
+                                    {cand.badge}
+                                    {cand.region ? ` · ${cand.region}` : ""}
+                                  </p>
+                                </div>
+                              </div>
+                              <Button
+                                type="button"
+                                size="sm"
+                                variant="outline"
+                                disabled={followingCandidateId === cand.userId}
+                                onClick={() => void handleFollowBack(cand)}
+                                className="h-7 shrink-0 gap-1 px-2 text-[11px]"
+                              >
+                                <UserPlus className="h-3 w-3" />
+                                Follow Back
+                              </Button>
+                            </div>
+                          ))}
                         </div>
-                      </button>
-                    );
-                  })
+                      </div>
+                    )}
+
+                    {filteredFriends.length === 0 ? (
+                      <div className="p-6 text-center text-xs text-muted-foreground space-y-2">
+                        <Users className="mx-auto h-7 w-7 text-pitch-700/60" />
+                        <p>
+                          {friends.length === 0
+                            ? "You have no mutual friends yet. Follow players or clubs and have them follow you back to unlock DMs."
+                            : filterMode === "archived"
+                              ? "No archived chats."
+                              : "No chats match this filter."}
+                        </p>
+                        {friends.length === 0 && (
+                          <Button asChild size="sm" variant="outline">
+                            <Link href="/feed">Discover Players on Feed</Link>
+                          </Button>
+                        )}
+                      </div>
+                    ) : (
+                      filteredFriends.map((friend) => {
+                        const active = friend.friendUserId === selectedFriendId;
+                        const menuOpen = sidebarMenuFriendId === friend.friendUserId;
+                        const unreadDisplay =
+                          friend.unreadCount > 0 ? friend.unreadCount : friend.markedUnread ? "•" : null;
+
+                        return (
+                          <div
+                            key={friend.friendUserId}
+                            className={cn(
+                              "relative group flex items-start gap-2 p-3 transition-colors hover:bg-pitch-50/70",
+                              active && "bg-pitch-50 border-l-4 border-l-pitch-800"
+                            )}
+                          >
+                            <button
+                              type="button"
+                              onClick={() => void selectFriend(friend.friendUserId)}
+                              className="flex flex-1 min-w-0 items-start gap-3 text-left"
+                            >
+                              {friend.avatarUrl ? (
+                                <img
+                                  src={friend.avatarUrl}
+                                  alt=""
+                                  className="h-10 w-10 shrink-0 rounded-lg border object-cover object-top"
+                                />
+                              ) : (
+                                <div className="flex h-10 w-10 shrink-0 items-center justify-center rounded-lg border bg-pitch-900 text-xs font-bold text-volt">
+                                  {friend.displayName.slice(0, 2).toUpperCase()}
+                                </div>
+                              )}
+                              <div className="min-w-0 flex-1">
+                                <div className="flex items-center justify-between gap-2">
+                                  <span className="flex items-center gap-1 truncate font-semibold text-sm text-pitch-900">
+                                    <span className="truncate">{friend.displayName}</span>
+                                    {friend.pinnedAt && !friend.archivedAt && (
+                                      <Pin className="h-3 w-3 shrink-0 text-pitch-700" aria-label="Pinned chat" />
+                                    )}
+                                    {friend.muted && (
+                                      <BellOff className="h-3 w-3 shrink-0 text-muted-foreground" aria-label="Muted chat" />
+                                    )}
+                                  </span>
+                                  {friend.lastMessageAt && (
+                                    <span className="shrink-0 text-[10px] text-muted-foreground">
+                                      {formatDateShort(friend.lastMessageAt)}
+                                    </span>
+                                  )}
+                                </div>
+                                <div className="mt-0.5 flex items-center justify-between gap-2">
+                                  <p className="truncate text-xs text-muted-foreground">
+                                    {friend.lastMessagePreview ??
+                                      `${friend.badge}${friend.region ? ` · ${friend.region}` : ""}`}
+                                  </p>
+                                  {unreadDisplay !== null && (
+                                    <span className="flex h-4 min-w-4 shrink-0 items-center justify-center rounded-full bg-volt px-1.5 text-[10px] font-bold text-volt-dark">
+                                      {unreadDisplay}
+                                    </span>
+                                  )}
+                                </div>
+                              </div>
+                            </button>
+
+                            <button
+                              type="button"
+                              aria-label={`Chat options for ${friend.displayName}`}
+                              onClick={() =>
+                                setSidebarMenuFriendId((cur) =>
+                                  cur === friend.friendUserId ? null : friend.friendUserId
+                                )
+                              }
+                              className="mt-0.5 shrink-0 rounded p-1 text-muted-foreground opacity-80 hover:bg-pitch-100 hover:text-pitch-900"
+                            >
+                              <ChevronDown className="h-4 w-4" />
+                            </button>
+
+                            {menuOpen && (
+                              <div className="absolute right-3 top-10 z-30 w-44 rounded-lg border bg-white py-1 shadow-lg text-xs">
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleChatPreference(
+                                      friend.friendUserId,
+                                      friend.pinnedAt ? "unpin" : "pin"
+                                    )
+                                  }
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-pitch-50"
+                                >
+                                  {friend.pinnedAt ? (
+                                    <PinOff className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Pin className="h-3.5 w-3.5" />
+                                  )}
+                                  {friend.pinnedAt ? "Unpin chat" : "Pin chat"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleChatPreference(
+                                      friend.friendUserId,
+                                      friend.muted ? "unmute" : "mute"
+                                    )
+                                  }
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-pitch-50"
+                                >
+                                  {friend.muted ? (
+                                    <Bell className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <BellOff className="h-3.5 w-3.5" />
+                                  )}
+                                  {friend.muted ? "Unmute alerts" : "Mute alerts"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleChatPreference(
+                                      friend.friendUserId,
+                                      friend.unreadCount > 0 || friend.markedUnread
+                                        ? "mark_read"
+                                        : "mark_unread"
+                                    )
+                                  }
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-pitch-50"
+                                >
+                                  <MailOpen className="h-3.5 w-3.5" />
+                                  {friend.unreadCount > 0 || friend.markedUnread
+                                    ? "Mark as read"
+                                    : "Mark as unread"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() =>
+                                    void handleChatPreference(
+                                      friend.friendUserId,
+                                      friend.archivedAt ? "unarchive" : "archive"
+                                    )
+                                  }
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left hover:bg-pitch-50"
+                                >
+                                  {friend.archivedAt ? (
+                                    <ArchiveRestore className="h-3.5 w-3.5" />
+                                  ) : (
+                                    <Archive className="h-3.5 w-3.5" />
+                                  )}
+                                  {friend.archivedAt ? "Unarchive chat" : "Archive chat"}
+                                </button>
+                                <button
+                                  type="button"
+                                  onClick={() => {
+                                    setSidebarMenuFriendId(null);
+                                    setConfirmClearFriendId(friend.friendUserId);
+                                  }}
+                                  className="flex w-full items-center gap-2 px-3 py-1.5 text-left text-destructive hover:bg-red-50"
+                                >
+                                  <Eraser className="h-3.5 w-3.5" />
+                                  Clear chat
+                                </button>
+                              </div>
+                            )}
+                          </div>
+                        );
+                      })
+                    )}
+                  </>
                 )}
               </div>
             </aside>
@@ -802,7 +1452,7 @@ export function MessagesClient({
             {/* Right Pane: Active Conversation */}
             <section
               className={cn(
-                "lg:col-span-8 flex flex-col bg-chalk/40",
+                "lg:col-span-8 flex flex-col bg-chalk/40 relative",
                 selectedFriendId ? "flex" : "hidden lg:flex"
               )}
             >
@@ -813,13 +1463,13 @@ export function MessagesClient({
                     Select a friend to start chatting
                   </p>
                   <p className="max-w-sm text-xs">
-                    When you and another player or club follow each other, they appear in your friends list automatically.
+                    Pin chats, star messages, react with emojis, forward updates, search threads, or clear your chat history anytime.
                   </p>
                 </div>
               ) : (
                 <>
                   {/* Thread Header */}
-                  <div className="flex items-center justify-between gap-3 border-b bg-white px-4 py-3">
+                  <div className="relative flex items-center justify-between gap-2 border-b bg-white px-4 py-3">
                     <div className="flex items-center gap-2.5 min-w-0">
                       <Button
                         type="button"
@@ -855,6 +1505,9 @@ export function MessagesClient({
                           <Badge variant="secondary" className="text-[10px]">
                             {activeFriend.badge}
                           </Badge>
+                          {activeFriend.muted && (
+                            <BellOff className="h-3.5 w-3.5 text-muted-foreground" aria-label="Notifications muted" />
+                          )}
                         </div>
                         <p className="text-[11px] text-muted-foreground">
                           {canSend
@@ -863,21 +1516,284 @@ export function MessagesClient({
                         </p>
                       </div>
                     </div>
+
+                    <div className="flex items-center gap-1">
+                      <Button
+                        type="button"
+                        variant={threadSearchOpen ? "secondary" : "ghost"}
+                        size="icon"
+                        aria-label="Search in chat"
+                        onClick={() => {
+                          setThreadSearchOpen((cur) => !cur);
+                          setThreadSearchQuery("");
+                        }}
+                        className="h-8 w-8"
+                      >
+                        <Search className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant={infoDrawerTab ? "secondary" : "ghost"}
+                        size="icon"
+                        aria-label="Starred, media, and links"
+                        onClick={() =>
+                          setInfoDrawerTab((cur) => (cur ? null : "starred"))
+                        }
+                        className="h-8 w-8"
+                      >
+                        <Star className="h-4 w-4" />
+                      </Button>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon"
+                        aria-label="Conversation menu"
+                        onClick={() => setHeaderMenuOpen((cur) => !cur)}
+                        className="h-8 w-8"
+                      >
+                        <MoreVertical className="h-4 w-4" />
+                      </Button>
+                    </div>
+
+                    {headerMenuOpen && (
+                      <div className="absolute right-4 top-14 z-30 w-48 rounded-lg border bg-white py-1 shadow-lg text-xs">
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleChatPreference(
+                              activeFriend.friendUserId,
+                              activeFriend.pinnedAt ? "unpin" : "pin"
+                            )
+                          }
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-pitch-50"
+                        >
+                          {activeFriend.pinnedAt ? (
+                            <PinOff className="h-3.5 w-3.5" />
+                          ) : (
+                            <Pin className="h-3.5 w-3.5" />
+                          )}
+                          {activeFriend.pinnedAt ? "Unpin chat" : "Pin chat"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleChatPreference(
+                              activeFriend.friendUserId,
+                              activeFriend.muted ? "unmute" : "mute"
+                            )
+                          }
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-pitch-50"
+                        >
+                          {activeFriend.muted ? (
+                            <Bell className="h-3.5 w-3.5" />
+                          ) : (
+                            <BellOff className="h-3.5 w-3.5" />
+                          )}
+                          {activeFriend.muted ? "Unmute notifications" : "Mute notifications"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleChatPreference(
+                              activeFriend.friendUserId,
+                              "mark_unread"
+                            )
+                          }
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-pitch-50"
+                        >
+                          <MailOpen className="h-3.5 w-3.5" />
+                          Mark as unread
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() =>
+                            void handleChatPreference(
+                              activeFriend.friendUserId,
+                              activeFriend.archivedAt ? "unarchive" : "archive"
+                            )
+                          }
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left hover:bg-pitch-50"
+                        >
+                          {activeFriend.archivedAt ? (
+                            <ArchiveRestore className="h-3.5 w-3.5" />
+                          ) : (
+                            <Archive className="h-3.5 w-3.5" />
+                          )}
+                          {activeFriend.archivedAt ? "Unarchive chat" : "Archive chat"}
+                        </button>
+                        <button
+                          type="button"
+                          onClick={() => {
+                            setHeaderMenuOpen(false);
+                            setConfirmClearFriendId(activeFriend.friendUserId);
+                          }}
+                          className="flex w-full items-center gap-2 px-3 py-2 text-left text-destructive hover:bg-red-50"
+                        >
+                          <Eraser className="h-3.5 w-3.5" />
+                          Clear chat for me
+                        </button>
+                      </div>
+                    )}
                   </div>
 
+                  {/* Confirmation bar for Clear Chat */}
+                  {confirmClearFriendId === activeFriend.friendUserId && (
+                    <div className="flex flex-wrap items-center justify-between gap-2 border-b bg-amber-50 px-4 py-2.5 text-xs text-amber-950">
+                      <span>
+                        Clear all messages in this chat for your account? ({activeFriend.displayName} keeps their copy.)
+                      </span>
+                      <div className="flex items-center gap-2">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="ghost"
+                          onClick={() => setConfirmClearFriendId(null)}
+                          className="h-7 px-2 text-xs"
+                        >
+                          Cancel
+                        </Button>
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="destructive"
+                          onClick={() =>
+                            void handleChatPreference(activeFriend.friendUserId, "clear")
+                          }
+                          className="h-7 px-2.5 text-xs"
+                        >
+                          Clear chat
+                        </Button>
+                      </div>
+                    </div>
+                  )}
+
+                  {/* In-chat Search Bar */}
+                  {threadSearchOpen && (
+                    <div className="flex items-center gap-2 border-b bg-pitch-50/60 px-4 py-2">
+                      <Search className="h-4 w-4 text-muted-foreground shrink-0" />
+                      <Input
+                        value={threadSearchQuery}
+                        onChange={(e) => setThreadSearchQuery(e.target.value)}
+                        placeholder="Search messages in this chat..."
+                        aria-label="Search messages in this chat"
+                        className="h-8 bg-white text-xs"
+                      />
+                      <span className="shrink-0 text-[11px] text-muted-foreground">
+                        {visibleMessages.length} matches
+                      </span>
+                      <button
+                        type="button"
+                        aria-label="Close thread search"
+                        onClick={() => {
+                          setThreadSearchOpen(false);
+                          setThreadSearchQuery("");
+                        }}
+                        className="rounded p-1 text-muted-foreground hover:text-foreground"
+                      >
+                        <X className="h-4 w-4" />
+                      </button>
+                    </div>
+                  )}
+
+                  {/* Starred / Media / Links Drawer */}
+                  <ThreadInfoDrawer
+                    openTab={infoDrawerTab}
+                    friendName={activeFriend.displayName}
+                    messages={messages}
+                    onClose={() => setInfoDrawerTab(null)}
+                    onJumpToMessage={(msgId) => {
+                      setInfoDrawerTab(null);
+                      scrollToMessage(msgId);
+                    }}
+                    onToggleStar={(msgId, nextStar) => {
+                      void handleMessageAction(msgId, {
+                        action: nextStar ? "star" : "unstar",
+                      });
+                    }}
+                  />
+
+                  {/* Pinned Message Banner (WhatsApp-style) */}
+                  {currentPinnedMsg && (
+                    <div className="flex items-center justify-between gap-2 border-b bg-pitch-50 px-4 py-2 text-xs">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          scrollToMessage(currentPinnedMsg.id);
+                          if (pinnedMessages.length > 1) {
+                            setPinnedBannerIndex((i) => (i + 1) % pinnedMessages.length);
+                          }
+                        }}
+                        className="flex items-center gap-2 min-w-0 flex-1 text-left"
+                      >
+                        <Pin className="h-3.5 w-3.5 shrink-0 text-pitch-800" />
+                        <div className="min-w-0 flex-1">
+                          <span className="font-semibold text-pitch-900">
+                            Pinned{" "}
+                            {pinnedMessages.length > 1
+                              ? `(${pinnedBannerIndex + 1}/${pinnedMessages.length})`
+                              : "Message"}
+                            :
+                          </span>{" "}
+                          <span className="truncate text-muted-foreground">
+                            {currentPinnedMsg.body || "Photo attachment"}
+                          </span>
+                        </div>
+                      </button>
+                      <button
+                        type="button"
+                        aria-label="Unpin message"
+                        onClick={() =>
+                          void handleMessageAction(currentPinnedMsg.id, {
+                            action: "unpin",
+                          })
+                        }
+                        className="shrink-0 rounded p-1 text-muted-foreground hover:bg-pitch-100 hover:text-pitch-900"
+                      >
+                        <X className="h-3.5 w-3.5" />
+                      </button>
+                    </div>
+                  )}
+
                   {/* Messages Feed */}
-                  <div className="flex-1 space-y-3 overflow-y-auto p-4 max-h-[460px]">
+                  <div
+                    ref={messagesScrollRef}
+                    onScroll={() => {
+                      const el = messagesScrollRef.current;
+                      if (!el) return;
+                      const distFromBottom =
+                        el.scrollHeight - el.scrollTop - el.clientHeight;
+                      setShowScrollBottom(distFromBottom > 180);
+                    }}
+                    className="flex-1 space-y-3 overflow-y-auto p-4 max-h-[460px]"
+                  >
+                    {hasMoreOlder && !threadSearchQuery && (
+                      <div className="flex justify-center">
+                        <Button
+                          type="button"
+                          size="sm"
+                          variant="outline"
+                          disabled={loadingOlder}
+                          onClick={() => void handleLoadOlder()}
+                          className="h-7 text-[11px]"
+                        >
+                          {loadingOlder ? "Loading older..." : "Load earlier messages"}
+                        </Button>
+                      </div>
+                    )}
+
                     {loadingThread ? (
                       <p className="py-8 text-center text-xs text-muted-foreground">
                         Loading messages...
                       </p>
-                    ) : messages.length === 0 ? (
+                    ) : visibleMessages.length === 0 ? (
                       <p className="py-10 text-center text-xs text-muted-foreground">
-                        No messages yet. Say hello to {activeFriend.displayName}!
+                        {threadSearchOpen && threadSearchQuery
+                          ? "No messages matching your search."
+                          : `No messages yet. Say hello to ${activeFriend.displayName}!`}
                       </p>
                     ) : (
-                      messages.map((msg, idx) => {
-                        const prev = idx > 0 ? messages[idx - 1] : null;
+                      visibleMessages.map((msg, idx) => {
+                        const prev = idx > 0 ? visibleMessages[idx - 1] : null;
                         const day = formatDateShort(msg.createdAt);
                         const showDay = !prev || formatDateShort(prev.createdAt) !== day;
                         const isTemp = msg.id.startsWith("temp-");
@@ -893,9 +1809,11 @@ export function MessagesClient({
                             )}
 
                             <div
+                              id={`dm-msg-${msg.id}`}
                               className={cn(
-                                "flex flex-col gap-1",
-                                msg.isMine ? "items-end" : "items-start"
+                                "group flex flex-col gap-1 transition-colors rounded-lg",
+                                msg.isMine ? "items-end" : "items-start",
+                                highlightedMsgId === msg.id && "bg-volt/20 p-1"
                               )}
                             >
                               <div
@@ -908,10 +1826,24 @@ export function MessagesClient({
                                       : "border bg-white text-foreground"
                                 )}
                               >
-                                {msg.replyTo && (
+                                {msg.forwarded && !msg.deleted && (
                                   <div
                                     className={cn(
-                                      "rounded border-l-2 px-2 py-1 text-[11px]",
+                                      "flex items-center gap-1 text-[10px] italic",
+                                      msg.isMine ? "text-chalk/70" : "text-muted-foreground"
+                                    )}
+                                  >
+                                    <Forward className="h-3 w-3" />
+                                    <span>Forwarded</span>
+                                  </div>
+                                )}
+
+                                {msg.replyTo && (
+                                  <button
+                                    type="button"
+                                    onClick={() => scrollToMessage(msg.replyTo!.id)}
+                                    className={cn(
+                                      "block w-full text-left rounded border-l-2 px-2 py-1 text-[11px]",
                                       msg.isMine
                                         ? "border-volt bg-pitch-800/70 text-chalk/80"
                                         : "border-pitch-700 bg-pitch-50 text-muted-foreground"
@@ -924,7 +1856,7 @@ export function MessagesClient({
                                       :
                                     </span>{" "}
                                     <span className="line-clamp-1">{msg.replyTo.body}</span>
-                                  </div>
+                                  </button>
                                 )}
 
                                 {editingId === msg.id ? (
@@ -966,7 +1898,7 @@ export function MessagesClient({
                                     )}
                                     {msg.body && (
                                       <p className="whitespace-pre-line leading-relaxed">
-                                        {msg.body}
+                                        {renderMessageTextWithSafeLinks(msg.body, msg.isMine)}
                                       </p>
                                     )}
                                   </>
@@ -980,6 +1912,15 @@ export function MessagesClient({
                                       : "text-muted-foreground"
                                   )}
                                 >
+                                  {msg.pinnedAt && !msg.deleted && (
+                                    <Pin className="h-2.5 w-2.5" aria-label="Pinned message" />
+                                  )}
+                                  {msg.starred && !msg.deleted && (
+                                    <Star
+                                      className="h-2.5 w-2.5 fill-amber-400 text-amber-400"
+                                      aria-label="Starred message"
+                                    />
+                                  )}
                                   {msg.editedAt && !msg.deleted && <span>Edited</span>}
                                   <span>{isTemp ? "Sending..." : formatMsgTime(msg.createdAt)}</span>
                                   {msg.isMine && !msg.deleted && !isTemp && (
@@ -995,39 +1936,167 @@ export function MessagesClient({
                                 </div>
                               </div>
 
-                              {!msg.deleted && !isTemp && editingId !== msg.id && (
-                                <div className="flex items-center gap-1 px-1">
-                                  {canSend && (
+                              {/* Reactions Pill Bar */}
+                              {msg.reactions.length > 0 && !msg.deleted && (
+                                <div className="flex flex-wrap items-center gap-1 px-1">
+                                  {msg.reactions.map((rx) => (
                                     <button
+                                      key={rx.emoji}
                                       type="button"
-                                      onClick={() => setReplyTo(msg)}
-                                      className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                      onClick={() =>
+                                        void handleMessageAction(msg.id, {
+                                          action: "react",
+                                          emoji: rx.emoji as (typeof ALLOWED_DM_REACTION_EMOJIS)[number],
+                                        })
+                                      }
+                                      className={cn(
+                                        "inline-flex items-center gap-1 rounded-full border px-2 py-0.5 text-[11px] shadow-xs transition-colors",
+                                        rx.reactedByMe
+                                          ? "border-pitch-800 bg-pitch-100 text-pitch-900 font-semibold"
+                                          : "border-pitch-900/15 bg-white text-foreground hover:bg-pitch-50"
+                                      )}
                                     >
-                                      <Reply className="h-3 w-3" />
-                                      Reply
+                                      <span>{rx.emoji}</span>
+                                      <span>{rx.count}</span>
                                     </button>
-                                  )}
-                                  {msg.isMine && msg.body && (
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Emoji Reaction Picker Popover */}
+                              {reactPickerMsgId === msg.id && !msg.deleted && (
+                                <div className="flex items-center gap-1 rounded-full border bg-white px-2 py-1 shadow-md">
+                                  {ALLOWED_DM_REACTION_EMOJIS.map((emoji) => (
                                     <button
+                                      key={emoji}
                                       type="button"
-                                      onClick={() => {
-                                        setEditingId(msg.id);
-                                        setEditDraft(msg.body);
-                                      }}
-                                      className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                      onClick={() =>
+                                        void handleMessageAction(msg.id, {
+                                          action: "react",
+                                          emoji,
+                                        })
+                                      }
+                                      className="rounded-full p-1 text-sm hover:bg-pitch-50 transition-transform hover:scale-110"
                                     >
-                                      <Pencil className="h-3 w-3" />
-                                      Edit
+                                      {emoji}
                                     </button>
+                                  ))}
+                                </div>
+                              )}
+
+                              {/* Message Actions Toolbar */}
+                              {!isTemp && editingId !== msg.id && (
+                                <div className="flex flex-wrap items-center gap-2 px-1">
+                                  {!msg.deleted && (
+                                    <>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          setReactPickerMsgId((cur) =>
+                                            cur === msg.id ? null : msg.id
+                                          )
+                                        }
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                      >
+                                        <SmilePlus className="h-3 w-3" />
+                                        React
+                                      </button>
+                                      {canSend && (
+                                        <button
+                                          type="button"
+                                          onClick={() => setReplyTo(msg)}
+                                          className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                        >
+                                          <Reply className="h-3 w-3" />
+                                          Reply
+                                        </button>
+                                      )}
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleMessageAction(msg.id, {
+                                            action: msg.starred ? "unstar" : "star",
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-amber-600"
+                                      >
+                                        <Star
+                                          className={cn(
+                                            "h-3 w-3",
+                                            msg.starred && "fill-amber-400 text-amber-500"
+                                          )}
+                                        />
+                                        {msg.starred ? "Unstar" : "Star"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() =>
+                                          void handleMessageAction(msg.id, {
+                                            action: msg.pinnedAt ? "unpin" : "pin",
+                                          })
+                                        }
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                      >
+                                        <Pin className="h-3 w-3" />
+                                        {msg.pinnedAt ? "Unpin" : "Pin"}
+                                      </button>
+                                      <button
+                                        type="button"
+                                        onClick={() => setForwardTargetMsg(msg)}
+                                        className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                      >
+                                        <Forward className="h-3 w-3" />
+                                        Forward
+                                      </button>
+                                      {msg.body && (
+                                        <button
+                                          type="button"
+                                          onClick={() => void handleCopyMessage(msg)}
+                                          className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                        >
+                                          <Copy className="h-3 w-3" />
+                                          {copiedMsgId === msg.id ? "Copied" : "Copy"}
+                                        </button>
+                                      )}
+                                      {msg.isMine && msg.body && (
+                                        <button
+                                          type="button"
+                                          onClick={() => {
+                                            setEditingId(msg.id);
+                                            setEditDraft(msg.body);
+                                          }}
+                                          className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-pitch-900"
+                                        >
+                                          <Pencil className="h-3 w-3" />
+                                          Edit
+                                        </button>
+                                      )}
+                                    </>
                                   )}
-                                  {msg.isMine && (
+
+                                  <button
+                                    type="button"
+                                    onClick={() =>
+                                      void handleMessageAction(msg.id, {
+                                        action: "delete_for_me",
+                                      })
+                                    }
+                                    className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-destructive"
+                                  >
+                                    <Trash2 className="h-3 w-3" />
+                                    Delete for me
+                                  </button>
+
+                                  {msg.isMine && !msg.deleted && (
                                     <button
                                       type="button"
-                                      onClick={() => void handleDeleteMessage(msg.id)}
+                                      onClick={() =>
+                                        void handleDeleteMessageForEveryone(msg.id)
+                                      }
                                       className="inline-flex items-center gap-0.5 text-[10px] font-medium text-muted-foreground hover:text-destructive"
                                     >
                                       <Trash2 className="h-3 w-3" />
-                                      Delete
+                                      Delete for everyone
                                     </button>
                                   )}
                                 </div>
@@ -1039,6 +2108,20 @@ export function MessagesClient({
                     )}
                     <div ref={bottomRef} />
                   </div>
+
+                  {showScrollBottom && (
+                    <button
+                      type="button"
+                      aria-label="Scroll to bottom"
+                      onClick={() => {
+                        shouldAutoScrollRef.current = true;
+                        bottomRef.current?.scrollIntoView({ behavior: "smooth" });
+                      }}
+                      className="absolute bottom-20 right-5 z-20 flex h-9 w-9 items-center justify-center rounded-full border bg-white text-pitch-900 shadow-md hover:bg-pitch-50"
+                    >
+                      <ArrowDown className="h-4 w-4" />
+                    </button>
+                  )}
 
                   {error && (
                     <div

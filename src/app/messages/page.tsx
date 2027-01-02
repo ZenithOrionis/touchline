@@ -29,13 +29,16 @@ export default async function MessagesPage({
 
   let selectedFriendId: string | null = null;
   let initialMessages: DirectMessageDTO[] = [];
+  let initialHasMoreOlder = false;
   let initialCanSend = false;
   let clearedInitialUnread = 0;
 
   const candidateId =
     requestedFriendId && requestedFriendId !== user.id
       ? requestedFriendId
-      : directory.friends[0]?.friendUserId ?? null;
+      : directory.friends.find((f) => !f.archivedAt)?.friendUserId ??
+        directory.friends[0]?.friendUserId ??
+        null;
 
   if (candidateId) {
     const friendInDirectory = directory.friends.find(
@@ -48,14 +51,19 @@ export default async function MessagesPage({
 
       if (friendInDirectory.conversationId) {
         clearedInitialUnread = friendInDirectory.unreadCount;
-        initialMessages = await loadInitialMessagesByConversationId(
+        const loaded = await loadInitialMessagesByConversationId(
           user.id,
           friendInDirectory.conversationId,
           friendInDirectory.unreadCount,
-          selectedFriendId
+          selectedFriendId,
+          friendInDirectory.markedUnread
         );
+        initialMessages = loaded.messages;
+        initialHasMoreOlder = loaded.hasMoreOlder;
         directory.friends = directory.friends.map((f) =>
-          f.friendUserId === selectedFriendId ? { ...f, unreadCount: 0 } : f
+          f.friendUserId === selectedFriendId
+            ? { ...f, unreadCount: 0, markedUnread: false }
+            : f
         );
       }
     } else if (requestedFriendId) {
@@ -65,6 +73,7 @@ export default async function MessagesPage({
         selectedFriendId = loaded.friend.userId;
         initialCanSend = loaded.canSend;
         initialMessages = loaded.messages;
+        initialHasMoreOlder = loaded.hasMoreOlder;
         directory.friends = [
           {
             friendUserId: loaded.friend.userId,
@@ -78,6 +87,11 @@ export default async function MessagesPage({
             lastMessagePreview: null,
             lastMessageAt: null,
             unreadCount: 0,
+            pinnedAt: loaded.threadMeta.pinnedAt,
+            archivedAt: loaded.threadMeta.archivedAt,
+            muted: loaded.threadMeta.muted,
+            markedUnread: false,
+            clearedAt: loaded.threadMeta.clearedAt,
           },
           ...directory.friends,
         ];
@@ -92,6 +106,7 @@ export default async function MessagesPage({
       initialFollowBackCandidates={directory.followBackCandidates}
       initialSelectedFriendId={selectedFriendId}
       initialMessages={initialMessages}
+      initialHasMoreOlder={initialHasMoreOlder}
       initialCanSend={initialCanSend}
       initialClearedUnread={clearedInitialUnread}
     />

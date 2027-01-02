@@ -3,8 +3,6 @@ import { prisma } from "@/lib/db";
 import { getCurrentUser } from "@/lib/auth";
 import { canAccessDirectMessages, canMessageFriend } from "@/lib/permissions";
 import { sendDirectMessageSchema } from "@/lib/validation";
-import { getClientIp, parseJsonBody } from "@/lib/http";
-import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 import {
   computeMutualFromFollows,
   DM_MESSAGE_INCLUDE,
@@ -13,40 +11,63 @@ import {
   orderUserPair,
   serializeDirectMessage,
 } from "@/lib/direct-messages";
+import {
+  getClientIp,
+  parseJsonBody,
+  parseOptionalDateParam,
+} from "@/lib/http";
+import { consumeRateLimit, rateLimitResponse } from "@/lib/rate-limit";
 
 export async function GET(
-  _request: Request,
+  request: Request,
   context: { params: Promise<{ userId: string }> }
 ) {
-  const user = await getCurrentUser();
-  const perm = canAccessDirectMessages(user);
-  if (!perm.allowed || !user) {
-    return NextResponse.json({ error: perm.reason }, { status: perm.status });
-  }
+  try {
+    const user = await getCurrentUser();
+    const perm = canAccessDirectMessages(user);
+    if (!perm.allowed || !user) {
+      return NextResponse.json({ error: perm.reason }, { status: perm.status });
+    }
 
-  const { userId: peerUserId } = await context.params;
-  if (peerUserId === user.id) {
+    const { userId: peerUserId } = await context.params;
+    if (peerUserId === user.id) {
+      return NextResponse.json(
+        { error: "You cannot open a direct message thread with yourself" },
+        { status: 400 }
+      );
+    }
+
+    const url = new URL(request.url);
+    const before = parseOptionalDateParam(url.searchParams.get("before"));
+    const searchQuery = url.searchParams.get("q")?.trim() || undefined;
+
+    const result = await loadThreadWithPeerFast(user, peerUserId, {
+      before,
+      searchQuery,
+    });
+    if (result.status !== 200) {
+      return NextResponse.json({ error: result.error }, { status: result.status });
+    }
+
     return NextResponse.json(
-      { error: "You cannot open a direct message thread with yourself" },
-      { status: 400 }
+      {
+        conversationId: result.conversationId,
+        canSend: result.canSend,
+        hasMoreOlder: result.hasMoreOlder,
+        clearedUnreadCount: result.clearedUnreadCount,
+        threadMeta: result.threadMeta,
+        friend: result.friend,
+        messages: result.messages,
+      },
+      { headers: { "Cache-Control": "no-store" } }
+    );
+  } catch (err) {
+    console.error("Load direct message thread error:", err);
+    return NextResponse.json(
+      { error: "Failed to load conversation" },
+      { status: 500 }
     );
   }
-
-  const result = await loadThreadWithPeerFast(user, peerUserId);
-  if (result.status !== 200) {
-    return NextResponse.json({ error: result.error }, { status: result.status });
-  }
-
-  return NextResponse.json(
-    {
-      conversationId: result.conversationId,
-      canSend: result.canSend,
-      clearedUnreadCount: result.clearedUnreadCount,
-      friend: result.friend,
-      messages: result.messages,
-    },
-    { headers: { "Cache-Control": "no-store" } }
-  );
 }
 
 export async function POST(
@@ -89,7 +110,6 @@ export async function POST(
 
     const { userId: peerUserId } = params;
 
-    // Fetch peer, follow graph, and unread notification state in one round-trip
     const [peer, follows, existingUnreadNotif] = await Promise.all([
       prisma.user.findUnique({
         where: { id: peerUserId },
@@ -152,23 +172,35 @@ export async function POST(
     const now = new Date();
     const conversation = await findOrCreateConversation(userOneId, userTwoId, now);
 
-    if (parsed.data.replyToId) {
-      const replyTarget = await prisma.directMessage.findUnique({
-        where: { id: parsed.data.replyToId },
-        select: { conversationId: true },
-      });
-      if (!replyTarget || replyTarget.conversationId !== conversation.id) {
-        return NextResponse.json(
-          { error: "Reply target does not belong to this conversation" },
-          { status: 400 }
-        );
-      }
+    const [replyTarget, peerPref] = await Promise.all([
+      parsed.data.replyToId
+        ? prisma.directMessage.findUnique({
+            where: { id: parsed.data.replyToId },
+            select: { conversationId: true },
+          })
+        : Promise.resolve(null),
+      prisma.conversationPreference.findUnique({
+        where: {
+          conversationId_userId: { conversationId: conversation.id, userId: peer.id },
+        },
+        select: { muted: true, archivedAt: true },
+      }),
+    ]);
+
+    if (parsed.data.replyToId && (!replyTarget || replyTarget.conversationId !== conversation.id)) {
+      return NextResponse.json(
+        { error: "Reply target does not belong to this conversation" },
+        { status: 400 }
+      );
     }
 
     const senderName =
       user.role === "CLUB_ADMIN" && user.clubs[0]?.clubName
         ? user.clubs[0].clubName
         : user.playerDisplayName ?? "A friend";
+
+    const shouldNotify = !peerPref?.muted && !existingUnreadNotif;
+    const shouldUnarchivePeer = Boolean(peerPref?.archivedAt && !peerPref.muted);
 
     const [created] = await Promise.all([
       prisma.directMessage.create({
@@ -182,7 +214,7 @@ export async function POST(
         },
         include: DM_MESSAGE_INCLUDE,
       }),
-      !existingUnreadNotif
+      shouldNotify
         ? prisma.notification.create({
             data: {
               userId: peer.id,
@@ -193,6 +225,14 @@ export async function POST(
                 : "Sent you a photo.",
               linkUrl: `/messages?friend=${user.id}`,
             },
+          })
+        : Promise.resolve(null),
+      shouldUnarchivePeer
+        ? prisma.conversationPreference.update({
+            where: {
+              conversationId_userId: { conversationId: conversation.id, userId: peer.id },
+            },
+            data: { archivedAt: null },
           })
         : Promise.resolve(null),
     ]);

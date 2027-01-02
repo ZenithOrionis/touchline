@@ -99,6 +99,8 @@ export async function DELETE(
       data: {
         body: "",
         imageUrl: null,
+        pinnedAt: null,
+        pinnedByUserId: null,
         deletedAt: existing.deletedAt ?? new Date(),
       },
       include: DM_MESSAGE_INCLUDE,

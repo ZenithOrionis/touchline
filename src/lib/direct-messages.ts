@@ -4,49 +4,27 @@ import { prisma } from "./db";
 import type { SessionUser } from "./auth";
 import { isMinor } from "./age";
 import { resolvePublicAuthorIdentity } from "./feed-posts";
+import {
+  aggregateDmReactions,
+  extractSafeUrlsFromText,
+  sortDmConversationsForDirectory,
+  type DirectMessageDTO,
+  type DirectMessageReactionSummary,
+  type FollowBackCandidate,
+  type FriendConversationSummary,
+  type StarredMessageItem,
+} from "./direct-messages-shared";
 
-export interface FriendConversationSummary {
-  friendUserId: string;
-  displayName: string;
-  badge: string;
-  region: string | null;
-  href: string | null;
-  avatarUrl: string | null;
-  isMutualFriend: boolean;
-  conversationId: string | null;
-  lastMessagePreview: string | null;
-  lastMessageAt: string | null;
-  unreadCount: number;
-}
-
-export interface FollowBackCandidate {
-  userId: string;
-  displayName: string;
-  badge: string;
-  region: string | null;
-  avatarUrl: string | null;
-  followEndpoint: string;
-}
-
-export interface DirectMessageDTO {
-  id: string;
-  conversationId: string;
-  senderId: string;
-  recipientId: string;
-  isMine: boolean;
-  body: string;
-  imageUrl: string | null;
-  deleted: boolean;
-  editedAt: string | null;
-  readAt: string | null;
-  createdAt: string;
-  replyTo: {
-    id: string;
-    senderId: string;
-    body: string;
-    deleted: boolean;
-  } | null;
-}
+export {
+  aggregateDmReactions,
+  extractSafeUrlsFromText,
+  sortDmConversationsForDirectory,
+  type DirectMessageDTO,
+  type DirectMessageReactionSummary,
+  type FollowBackCandidate,
+  type FriendConversationSummary,
+  type StarredMessageItem,
+};
 
 export function clearDmNotificationsFromPeer(viewerId: string, peerUserId: string) {
   return prisma.notification.deleteMany({
@@ -109,6 +87,9 @@ export function serializeDirectMessage(
     recipientId: string;
     body: string;
     imageUrl: string | null;
+    forwarded?: boolean;
+    pinnedAt?: Date | null;
+    pinnedByUserId?: string | null;
     editedAt: Date | null;
     deletedAt: Date | null;
     readAt: Date | null;
@@ -120,7 +101,11 @@ export function serializeDirectMessage(
       deletedAt: Date | null;
     } | null;
   },
-  viewerId: string
+  viewerId: string,
+  extras?: {
+    starred?: boolean;
+    reactions?: DirectMessageReactionSummary[];
+  }
 ): DirectMessageDTO {
   const deleted = Boolean(msg.deletedAt);
   return {
@@ -132,6 +117,11 @@ export function serializeDirectMessage(
     body: deleted ? "This message was deleted" : msg.body,
     imageUrl: deleted ? null : msg.imageUrl,
     deleted,
+    forwarded: Boolean(msg.forwarded) && !deleted,
+    pinnedAt: !deleted && msg.pinnedAt ? msg.pinnedAt.toISOString() : null,
+    pinnedByUserId: !deleted ? msg.pinnedByUserId ?? null : null,
+    starred: !deleted && Boolean(extras?.starred),
+    reactions: !deleted ? extras?.reactions ?? [] : [],
     editedAt: msg.editedAt ? msg.editedAt.toISOString() : null,
     readAt: msg.readAt ? msg.readAt.toISOString() : null,
     createdAt: msg.createdAt.toISOString(),
@@ -250,14 +240,19 @@ interface RawMessageRow {
   recipientId: string;
   body: string;
   imageUrl: string | null;
-  editedAt: Date | null;
-  deletedAt: Date | null;
-  readAt: Date | null;
-  createdAt: Date;
+  forwarded: boolean;
+  pinnedAt: Date | string | null;
+  pinnedByUserId: string | null;
+  editedAt: Date | string | null;
+  deletedAt: Date | string | null;
+  readAt: Date | string | null;
+  createdAt: Date | string;
   replyToId: string | null;
   replyToSenderId: string | null;
   replyToBody: string | null;
-  replyToDeletedAt: Date | null;
+  replyToDeletedAt: Date | string | null;
+  starredAt: Date | string | null;
+  reactions: Array<{ userId: string; emoji: string }> | string | null;
 }
 
 function toDateOrNull(val: Date | string | null | undefined): Date | null {
@@ -269,7 +264,25 @@ function toDateRequired(val: Date | string): Date {
   return val instanceof Date ? val : new Date(val);
 }
 
+function parseReactionsJson(
+  raw: Array<{ userId: string; emoji: string }> | string | null | undefined
+): Array<{ userId: string; emoji: string }> {
+  if (!raw) return [];
+  if (typeof raw === "string") {
+    try {
+      const parsed = JSON.parse(raw);
+      return Array.isArray(parsed)
+        ? (parsed as Array<{ userId: string; emoji: string }>)
+        : [];
+    } catch {
+      return [];
+    }
+  }
+  return Array.isArray(raw) ? raw : [];
+}
+
 function mapRawMessage(row: RawMessageRow, viewerId: string): DirectMessageDTO {
+  const reactions = aggregateDmReactions(parseReactionsJson(row.reactions), viewerId);
   return serializeDirectMessage(
     {
       id: row.id,
@@ -278,6 +291,9 @@ function mapRawMessage(row: RawMessageRow, viewerId: string): DirectMessageDTO {
       recipientId: row.recipientId,
       body: row.body,
       imageUrl: row.imageUrl,
+      forwarded: Boolean(row.forwarded),
+      pinnedAt: toDateOrNull(row.pinnedAt),
+      pinnedByUserId: row.pinnedByUserId ?? null,
       editedAt: toDateOrNull(row.editedAt),
       deletedAt: toDateOrNull(row.deletedAt),
       readAt: toDateOrNull(row.readAt),
@@ -291,21 +307,95 @@ function mapRawMessage(row: RawMessageRow, viewerId: string): DirectMessageDTO {
           }
         : null,
     },
-    viewerId
+    viewerId,
+    {
+      starred: Boolean(row.starredAt),
+      reactions,
+    }
   );
 }
 
+const THREAD_PAGE_SIZE = 60;
+
+async function fetchThreadMessagesSql(
+  conversationId: string,
+  viewerId: string,
+  options?: { before?: Date; searchQuery?: string; limit?: number }
+): Promise<{ rows: RawMessageRow[]; hasMoreOlder: boolean }> {
+  const limit = Math.min(Math.max(options?.limit ?? THREAD_PAGE_SIZE, 1), 100);
+  const fetchLimit = limit + 1;
+  const searchPattern = options?.searchQuery?.trim()
+    ? `%${options.searchQuery.trim()}%`
+    : null;
+
+  const beforeCond = options?.before
+    ? Prisma.sql`AND m."createdAt" < ${options.before}`
+    : Prisma.empty;
+  const searchCond = searchPattern
+    ? Prisma.sql`AND m."deletedAt" IS NULL AND m."body" ILIKE ${searchPattern}`
+    : Prisma.empty;
+
+  const rawRows = await prisma.$queryRaw<RawMessageRow[]>`
+    SELECT
+      m."id",
+      m."conversationId",
+      m."senderId",
+      m."recipientId",
+      m."body",
+      m."imageUrl",
+      m."forwarded",
+      m."pinnedAt",
+      m."pinnedByUserId",
+      m."editedAt",
+      m."deletedAt",
+      m."readAt",
+      m."createdAt",
+      r."id" AS "replyToId",
+      r."senderId" AS "replyToSenderId",
+      r."body" AS "replyToBody",
+      r."deletedAt" AS "replyToDeletedAt",
+      mus."starredAt",
+      (
+        SELECT COALESCE(json_agg(json_build_object(
+          'userId', dmr."userId",
+          'emoji', dmr."emoji"
+        )), '[]'::json)
+        FROM "DirectMessageReaction" dmr
+        WHERE dmr."messageId" = m."id"
+      ) AS "reactions"
+    FROM "DirectMessage" m
+    LEFT JOIN "ConversationPreference" cp
+      ON cp."conversationId" = m."conversationId" AND cp."userId" = ${viewerId}
+    LEFT JOIN "DirectMessageUserState" mus
+      ON mus."messageId" = m."id" AND mus."userId" = ${viewerId}
+    LEFT JOIN "DirectMessage" r ON r."id" = m."replyToId"
+    WHERE m."conversationId" = ${conversationId}
+      AND mus."deletedForUserAt" IS NULL
+      AND (cp."clearedAt" IS NULL OR m."createdAt" > cp."clearedAt")
+      ${beforeCond}
+      ${searchCond}
+    ORDER BY m."createdAt" DESC
+    LIMIT ${fetchLimit}
+  `;
+
+  const hasMoreOlder = rawRows.length > limit;
+  const sliced = hasMoreOlder ? rawRows.slice(0, limit) : rawRows;
+  sliced.reverse();
+  return { rows: sliced, hasMoreOlder };
+}
+
 /**
- * Loads peer identity, mutual-follow status, conversation, and up to 100 recent messages
- * in a single parallel DB round-trip (eliminating nested Prisma include waterfalls).
+ * Loads peer identity, mutual-follow status, conversation preferences, and latest 60 messages
+ * in a single parallel DB round-trip.
  */
 export async function loadThreadWithPeerFast(
   viewer: SessionUser,
-  peerUserId: string
+  peerUserId: string,
+  options?: { before?: Date; searchQuery?: string }
 ) {
   const [userOneId, userTwoId] = orderUserPair(viewer.id, peerUserId);
 
-  const [peerRows, follows, convRows, msgRows] = await Promise.all([
+  const [peerRows, follows, convRows] = await Promise.all([
     prisma.$queryRaw<RawPeerRow[]>`
       SELECT
         u."id",
@@ -349,31 +439,21 @@ export async function loadThreadWithPeerFast(
     }),
     prisma.conversation.findUnique({
       where: { userOneId_userTwoId: { userOneId, userTwoId } },
-      select: { id: true },
+      select: {
+        id: true,
+        preferences: {
+          where: { userId: viewer.id },
+          select: {
+            pinnedAt: true,
+            archivedAt: true,
+            muted: true,
+            markedUnread: true,
+            clearedAt: true,
+          },
+          take: 1,
+        },
+      },
     }),
-    prisma.$queryRaw<RawMessageRow[]>`
-      SELECT
-        m."id",
-        m."conversationId",
-        m."senderId",
-        m."recipientId",
-        m."body",
-        m."imageUrl",
-        m."editedAt",
-        m."deletedAt",
-        m."readAt",
-        m."createdAt",
-        r."id" AS "replyToId",
-        r."senderId" AS "replyToSenderId",
-        r."body" AS "replyToBody",
-        r."deletedAt" AS "replyToDeletedAt"
-      FROM "Conversation" conv
-      JOIN "DirectMessage" m ON m."conversationId" = conv."id"
-      LEFT JOIN "DirectMessage" r ON r."id" = m."replyToId"
-      WHERE conv."userOneId" = ${userOneId} AND conv."userTwoId" = ${userTwoId}
-      ORDER BY m."createdAt" ASC
-      LIMIT 100
-    `,
   ]);
 
   const peer = peerRows[0];
@@ -408,30 +488,49 @@ export async function loadThreadWithPeerFast(
   }
 
   let conversationId = convRows?.id ?? null;
-  let finalMsgRows = msgRows;
+  const pref = convRows?.preferences[0] ?? null;
 
   if (!conversationId && mutual) {
     const created = await findOrCreateConversation(userOneId, userTwoId);
     conversationId = created.id;
-    finalMsgRows = [];
   }
 
   if (!conversationId) {
     return { status: 404 as const, error: "Conversation not found" };
   }
 
+  const { rows: finalMsgRowsRaw, hasMoreOlder } = await fetchThreadMessagesSql(
+    conversationId,
+    viewer.id,
+    options
+  );
+  let finalMsgRows = finalMsgRowsRaw;
+
   const unreadIds = finalMsgRows
     .filter((m) => m.recipientId === viewer.id && !m.readAt && !m.deletedAt)
     .map((m) => m.id);
 
-  if (unreadIds.length > 0) {
+  // Only execute write queries on thread load when there are unread messages or markedUnread flag
+  if (unreadIds.length > 0 || pref?.markedUnread) {
     const now = new Date();
     await Promise.all([
-      prisma.directMessage.updateMany({
-        where: { id: { in: unreadIds } },
-        data: { readAt: now },
-      }),
-      clearDmNotificationsFromPeer(viewer.id, peerUserId),
+      unreadIds.length > 0
+        ? prisma.directMessage.updateMany({
+            where: { id: { in: unreadIds } },
+            data: { readAt: now },
+          })
+        : Promise.resolve(null),
+      unreadIds.length > 0
+        ? clearDmNotificationsFromPeer(viewer.id, peerUserId)
+        : Promise.resolve(null),
+      pref?.markedUnread
+        ? prisma.conversationPreference.update({
+            where: {
+              conversationId_userId: { conversationId, userId: viewer.id },
+            },
+            data: { markedUnread: false },
+          })
+        : Promise.resolve(null),
     ]);
     const unreadSet = new Set(unreadIds);
     finalMsgRows = finalMsgRows.map((m) =>
@@ -476,7 +575,15 @@ export async function loadThreadWithPeerFast(
     status: 200 as const,
     conversationId,
     canSend,
+    hasMoreOlder,
     clearedUnreadCount: unreadIds.length,
+    threadMeta: {
+      pinnedAt: pref?.pinnedAt ? pref.pinnedAt.toISOString() : null,
+      archivedAt: pref?.archivedAt ? pref.archivedAt.toISOString() : null,
+      muted: Boolean(pref?.muted),
+      markedUnread: false,
+      clearedAt: pref?.clearedAt ? pref.clearedAt.toISOString() : null,
+    },
     friend: {
       userId: peer.id,
       displayName: identity.authorName,
@@ -490,15 +597,16 @@ export async function loadThreadWithPeerFast(
   };
 }
 
-/** Loads messages for an already-known conversationId via flat SQL and clears matching DM notifications. */
+/** Loads latest 60 messages for an already-known conversationId via flat SQL and clears unread/DM notifications. */
 export async function loadInitialMessagesByConversationId(
   viewerId: string,
   conversationId: string,
   unreadCount: number,
-  peerUserId?: string
-): Promise<DirectMessageDTO[]> {
+  peerUserId?: string,
+  markedUnread = false
+): Promise<{ messages: DirectMessageDTO[]; hasMoreOlder: boolean }> {
   const now = new Date();
-  const [, , rows] = await Promise.all([
+  const [, , , fetched] = await Promise.all([
     unreadCount > 0
       ? prisma.directMessage.updateMany({
           where: {
@@ -510,41 +618,29 @@ export async function loadInitialMessagesByConversationId(
           data: { readAt: now },
         })
       : Promise.resolve(null),
-    peerUserId
+    peerUserId && unreadCount > 0
       ? clearDmNotificationsFromPeer(viewerId, peerUserId)
       : Promise.resolve(null),
-    prisma.$queryRaw<RawMessageRow[]>`
-      SELECT
-        m."id",
-        m."conversationId",
-        m."senderId",
-        m."recipientId",
-        m."body",
-        m."imageUrl",
-        m."editedAt",
-        m."deletedAt",
-        m."readAt",
-        m."createdAt",
-        r."id" AS "replyToId",
-        r."senderId" AS "replyToSenderId",
-        r."body" AS "replyToBody",
-        r."deletedAt" AS "replyToDeletedAt"
-      FROM "DirectMessage" m
-      LEFT JOIN "DirectMessage" r ON r."id" = m."replyToId"
-      WHERE m."conversationId" = ${conversationId}
-      ORDER BY m."createdAt" ASC
-      LIMIT 100
-    `,
+    markedUnread
+      ? prisma.conversationPreference.updateMany({
+          where: { conversationId, userId: viewerId, markedUnread: true },
+          data: { markedUnread: false },
+        })
+      : Promise.resolve(null),
+    fetchThreadMessagesSql(conversationId, viewerId),
   ]);
 
-  return rows.map((m) =>
-    mapRawMessage(
-      unreadCount > 0 && m.recipientId === viewerId && !m.readAt && !m.deletedAt
-        ? { ...m, readAt: now }
-        : m,
-      viewerId
-    )
-  );
+  return {
+    messages: fetched.rows.map((m) =>
+      mapRawMessage(
+        unreadCount > 0 && m.recipientId === viewerId && !m.readAt && !m.deletedAt
+          ? { ...m, readAt: now }
+          : m,
+        viewerId
+      )
+    ),
+    hasMoreOlder: fetched.hasMoreOlder,
+  };
 }
 
 interface RawOutgoingRow {
@@ -574,6 +670,11 @@ interface RawIncomingRow {
 interface RawConversationDirectoryRow {
   conversationId: string;
   lastMessageAt: Date | string;
+  pinnedAt: Date | string | null;
+  archivedAt: Date | string | null;
+  muted: boolean | null;
+  markedUnread: boolean | null;
+  clearedAt: Date | string | null;
   peerUserId: string;
   peerRole: string;
   peerSuspended: boolean;
@@ -594,8 +695,8 @@ interface RawConversationDirectoryRow {
 }
 
 /**
- * Fetches mutual friends, follow-back candidates, and existing conversations
- * in ONE parallel batch of flat SQL queries (eliminating 4-level Prisma waterfalls).
+ * Fetches mutual friends, follow-back candidates, and conversations with per-user
+ * pin/archive/mute/unread/clear preferences in ONE parallel batch of flat SQL queries.
  */
 export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
   friends: FriendConversationSummary[];
@@ -674,6 +775,11 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
       SELECT
         conv."id" AS "conversationId",
         conv."lastMessageAt",
+        cp."pinnedAt",
+        cp."archivedAt",
+        COALESCE(cp."muted", false) AS "muted",
+        COALESCE(cp."markedUnread", false) AS "markedUnread",
+        cp."clearedAt",
         peer."id" AS "peerUserId",
         peer."role" AS "peerRole",
         peer."suspended" AS "peerSuspended",
@@ -696,6 +802,8 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
         WHEN conv."userOneId" = ${viewer.id} THEN conv."userTwoId"
         ELSE conv."userOneId"
       END
+      LEFT JOIN "ConversationPreference" cp
+        ON cp."conversationId" = conv."id" AND cp."userId" = ${viewer.id}
       LEFT JOIN "PlayerProfile" pp ON pp."userId" = peer."id"
       LEFT JOIN LATERAL (
         SELECT cl."name", cl."slug", cl."crestUrl", cl."region"
@@ -708,20 +816,28 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
       LEFT JOIN LATERAL (
         SELECT dm."body", dm."imageUrl", dm."deletedAt", dm."createdAt"
         FROM "DirectMessage" dm
+        LEFT JOIN "DirectMessageUserState" mus
+          ON mus."messageId" = dm."id" AND mus."userId" = ${viewer.id}
         WHERE dm."conversationId" = conv."id"
+          AND mus."deletedForUserAt" IS NULL
+          AND (cp."clearedAt" IS NULL OR dm."createdAt" > cp."clearedAt")
         ORDER BY dm."createdAt" DESC
         LIMIT 1
       ) lm ON true
       LEFT JOIN LATERAL (
         SELECT COUNT(*) AS "cnt"
         FROM "DirectMessage" dm2
+        LEFT JOIN "DirectMessageUserState" mus2
+          ON mus2."messageId" = dm2."id" AND mus2."userId" = ${viewer.id}
         WHERE dm2."conversationId" = conv."id"
           AND dm2."recipientId" = ${viewer.id}
           AND dm2."readAt" IS NULL
           AND dm2."deletedAt" IS NULL
+          AND mus2."deletedForUserAt" IS NULL
+          AND (cp."clearedAt" IS NULL OR dm2."createdAt" > cp."clearedAt")
       ) uc ON true
       WHERE conv."userOneId" = ${viewer.id} OR conv."userTwoId" = ${viewer.id}
-      ORDER BY conv."lastMessageAt" DESC
+      ORDER BY cp."pinnedAt" DESC NULLS LAST, conv."lastMessageAt" DESC
     `,
   ]);
 
@@ -748,6 +864,11 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
         lastMessagePreview: null,
         lastMessageAt: null,
         unreadCount: 0,
+        pinnedAt: null,
+        archivedAt: null,
+        muted: false,
+        markedUnread: false,
+        clearedAt: null,
       });
     }
   }
@@ -755,12 +876,17 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
   for (const conv of conversationRows) {
     if (conv.peerSuspended) continue;
 
+    const clearedAtIso = conv.clearedAt
+      ? toDateRequired(conv.clearedAt).toISOString()
+      : null;
     const hasLatest = Boolean(conv.latestCreatedAt);
     const preview = hasLatest
       ? conv.latestDeletedAt
         ? "Message deleted"
         : conv.latestBody || (conv.latestImageUrl ? "Sent a photo" : null)
-      : null;
+      : clearedAtIso
+        ? "Chat cleared"
+        : null;
 
     const existing = entryMap.get(conv.peerUserId);
     const identity = resolvePublicAuthorIdentity({
@@ -788,7 +914,9 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
 
     const latestTs = conv.latestCreatedAt
       ? toDateRequired(conv.latestCreatedAt).toISOString()
-      : toDateRequired(conv.lastMessageAt).toISOString();
+      : clearedAtIso
+        ? clearedAtIso
+        : toDateRequired(conv.lastMessageAt).toISOString();
 
     entryMap.set(conv.peerUserId, {
       friendUserId: conv.peerUserId,
@@ -802,6 +930,11 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
       lastMessagePreview: preview,
       lastMessageAt: latestTs,
       unreadCount: Number(conv.unreadCount ?? 0),
+      pinnedAt: conv.pinnedAt ? toDateRequired(conv.pinnedAt).toISOString() : null,
+      archivedAt: conv.archivedAt ? toDateRequired(conv.archivedAt).toISOString() : null,
+      muted: Boolean(conv.muted),
+      markedUnread: Boolean(conv.markedUnread),
+      clearedAt: clearedAtIso,
     });
   }
 
@@ -838,19 +971,126 @@ export async function getDmDirectoryForUser(viewer: SessionUser): Promise<{
     }
   }
 
-  const friends = Array.from(entryMap.values()).sort((a, b) => {
-    if (a.lastMessageAt && b.lastMessageAt) {
-      return b.lastMessageAt.localeCompare(a.lastMessageAt);
-    }
-    if (a.lastMessageAt) return -1;
-    if (b.lastMessageAt) return 1;
-    return a.displayName.localeCompare(b.displayName);
-  });
+  const friends = sortDmConversationsForDirectory(Array.from(entryMap.values()));
 
-  const totalUnread = friends.reduce((sum, f) => sum + f.unreadCount, 0);
+  const totalUnread = friends.reduce(
+    (sum, f) => sum + (f.archivedAt ? 0 : f.unreadCount || (f.markedUnread ? 1 : 0)),
+    0
+  );
   return {
     friends,
     followBackCandidates: Array.from(candidateMap.values()),
     totalUnread,
   };
+}
+
+interface RawStarredRow {
+  id: string;
+  conversationId: string;
+  senderId: string;
+  recipientId: string;
+  body: string;
+  imageUrl: string | null;
+  starredAt: Date | string;
+  createdAt: Date | string;
+  peerUserId: string;
+  peerRole: string;
+  playerProfileId: string | null;
+  displayName: string | null;
+  primaryPosition: string | null;
+  avatarUrl: string | null;
+  clubName: string | null;
+  clubSlug: string | null;
+  clubCrestUrl: string | null;
+}
+
+/** Fetches all starred messages for a user across non-deleted, non-cleared chats. */
+export async function getStarredMessagesForUser(
+  viewerId: string
+): Promise<StarredMessageItem[]> {
+  const rows = await prisma.$queryRaw<RawStarredRow[]>`
+    SELECT
+      m."id",
+      m."conversationId",
+      m."senderId",
+      m."recipientId",
+      m."body",
+      m."imageUrl",
+      mus."starredAt",
+      m."createdAt",
+      peer."id" AS "peerUserId",
+      peer."role" AS "peerRole",
+      pp."id" AS "playerProfileId",
+      pp."displayName" AS "displayName",
+      pp."primaryPosition" AS "primaryPosition",
+      pp."avatarUrl" AS "avatarUrl",
+      c."name" AS "clubName",
+      c."slug" AS "clubSlug",
+      c."crestUrl" AS "clubCrestUrl"
+    FROM "DirectMessageUserState" mus
+    JOIN "DirectMessage" m ON m."id" = mus."messageId"
+    JOIN "Conversation" conv ON conv."id" = m."conversationId"
+    JOIN "User" peer ON peer."id" = CASE
+      WHEN conv."userOneId" = ${viewerId} THEN conv."userTwoId"
+      ELSE conv."userOneId"
+    END
+    LEFT JOIN "ConversationPreference" cp
+      ON cp."conversationId" = conv."id" AND cp."userId" = ${viewerId}
+    LEFT JOIN "PlayerProfile" pp ON pp."userId" = peer."id"
+    LEFT JOIN LATERAL (
+      SELECT cl."name", cl."slug", cl."crestUrl"
+      FROM "ClubMembership" cm
+      JOIN "Club" cl ON cl."id" = cm."clubId"
+      WHERE cm."userId" = peer."id"
+      ORDER BY cm."createdAt" ASC
+      LIMIT 1
+    ) c ON true
+    WHERE mus."userId" = ${viewerId}
+      AND mus."starredAt" IS NOT NULL
+      AND mus."deletedForUserAt" IS NULL
+      AND m."deletedAt" IS NULL
+      AND peer."suspended" = false
+      AND (cp."clearedAt" IS NULL OR m."createdAt" > cp."clearedAt")
+    ORDER BY mus."starredAt" DESC
+    LIMIT 100
+  `;
+
+  return rows.map((row) => {
+    const identity = resolvePublicAuthorIdentity({
+      role: row.peerRole,
+      playerProfile: row.playerProfileId
+        ? {
+            id: row.playerProfileId,
+            displayName: row.displayName ?? "Player",
+            primaryPosition: row.primaryPosition ?? "",
+            avatarUrl: row.avatarUrl,
+          }
+        : null,
+      clubMemberships: row.clubName
+        ? [
+            {
+              club: {
+                name: row.clubName,
+                slug: row.clubSlug ?? "",
+                crestUrl: row.clubCrestUrl,
+              },
+            },
+          ]
+        : [],
+    });
+
+    return {
+      id: row.id,
+      conversationId: row.conversationId,
+      peerUserId: row.peerUserId,
+      peerDisplayName: identity.authorName,
+      peerBadge: identity.authorBadge,
+      peerAvatarUrl: identity.authorAvatarUrl,
+      isMine: row.senderId === viewerId,
+      body: row.body,
+      imageUrl: row.imageUrl,
+      starredAt: toDateRequired(row.starredAt).toISOString(),
+      createdAt: toDateRequired(row.createdAt).toISOString(),
+    };
+  });
 }

@@ -3,7 +3,7 @@ import { isMinor } from "./age";
 
 export interface PermissionResult {
   allowed: boolean;
-  status: 200 | 401 | 403;
+  status: 200 | 400 | 401 | 403;
   reason?: string;
 }
 
@@ -297,6 +297,51 @@ export function canMessageFriend(
       allowed: false,
       status: 403,
       reason: "Direct messages are only available between friends who follow each other.",
+    };
+  }
+
+  return { allowed: true, status: 200 };
+}
+
+export type DmMessageInteractionAction =
+  | "star"
+  | "unstar"
+  | "pin"
+  | "unpin"
+  | "react"
+  | "delete_for_me"
+  | "forward";
+
+/** Verifies a user may star, pin, react to, forward, or delete-for-me a DM message. */
+export function canInteractWithDmMessage(
+  user: SessionUser | null,
+  message: { senderId: string; recipientId: string; deletedAt: Date | null },
+  action: DmMessageInteractionAction
+): PermissionResult {
+  const auth = canAccessDirectMessages(user);
+  if (!auth.allowed || !user) return auth;
+
+  if (isMinor(user.dateOfBirth) && user.consentStatus === "WITHDRAWN") {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "Direct messaging is disabled while guardian consent is withdrawn",
+    };
+  }
+
+  if (message.senderId !== user.id && message.recipientId !== user.id) {
+    return {
+      allowed: false,
+      status: 403,
+      reason: "You do not have access to this message",
+    };
+  }
+
+  if (message.deletedAt && action !== "delete_for_me") {
+    return {
+      allowed: false,
+      status: 400,
+      reason: "Cannot perform that action on a deleted message",
     };
   }
 
