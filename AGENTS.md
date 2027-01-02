@@ -3,7 +3,7 @@
 ## 1. Product & Scope
 - **Touchline** is a professional network for association football (soccer): clubs manage organisation pages and publish trials; players build a football CV, share achievements, and apply.
 - Core end-to-end loop: **Player builds profile → club posts a trial → player applies → club reviews and shortlists → player sees the status change.**
-- Stay strictly within scope: no payments, no real identity/club verification, no SMS delivery, no live chat, no agents/transfers, no video file uploads (video is link-only), no match stats imports, no native apps, no ranking/recommendation algorithms. Email delivery is used strictly for HTML sign-up OTP verification via SMTP.
+- Stay strictly within scope: no payments, no real identity/club verification, no email/SMS delivery, no live chat, no agents/transfers, no video file uploads (video is link-only), no match stats imports, no native apps, no ranking/recommendation algorithms.
 
 ## 2. Tech Stack & Conventions
 - **Framework**: Next.js (App Router) with TypeScript in strict mode (`"strict": true`).
@@ -12,7 +12,7 @@
   - Mobile-first (`375px`) with desktop-grade club applicant tables (`1440px`).
   - Every interactive view must handle empty, loading, and error states, visible focus rings, labelled inputs, and accessible contrast.
 - **Database**: Prisma with Supabase PostgreSQL (`prisma/schema.prisma`, `provider = "postgresql"` using pooled `DATABASE_URL` and `DIRECT_URL`), with Row Level Security enabled on all `public` tables to block direct PostgREST `anon`/`authenticated` access while Next.js server routes enforce RBAC and safeguarding via Prisma.
-- **Auth**: Cookie-session auth (`scrypt` password hashes + HMAC-signed HTTP-only cookie + `sessionVersion` check against `User`), SMTP HTML OTP email verification for new email/password sign-ups (`nodemailer` + `PendingSignupVerification`), and Google OAuth via Supabase Auth.
+- **Auth**: Cookie-session auth (`scrypt` password hashes + HMAC-signed HTTP-only cookie + `sessionVersion` check against `User`) and Google OAuth via Supabase Auth.
 - **Validation**: Zod validation on every write endpoint (`src/lib/validation.ts`).
 - **Media**: Local file storage in `storage/uploads/` served via `/api/uploads/[filename]` with safeguarding checks. Seeded avatars and crests use deterministic inline SVGs/initials (no external URLs or real people/clubs).
 - **Scripts**: Must run locally via `npm install && npm run setup && npm run dev`.

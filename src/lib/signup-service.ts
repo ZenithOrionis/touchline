@@ -21,9 +21,7 @@ function slugify(input: string): string {
 
 export interface CreateAccountInput {
   email: string;
-  password?: string;
-  passwordHash?: string;
-  emailVerifiedAt?: Date | null;
+  password: string;
   role: "PLAYER" | "GUARDIAN" | "CLUB_ADMIN";
   dateOfBirth: string;
   displayName: string;
@@ -35,62 +33,6 @@ export interface CreateAccountInput {
   clubLevel?: string;
   clubLocation?: string;
   clubDescription?: string;
-}
-
-export type SignupEligibilityResult =
-  | {
-      ok: true;
-      dob: Date;
-      isMinor: boolean;
-    }
-  | {
-      ok: false;
-      status: 400 | 403 | 409;
-      error: string;
-    };
-
-/** Check date-of-birth safeguarding rules and duplicate email before signup or OTP dispatch. */
-export async function validateSignupEligibility(input: {
-  email: string;
-  role: "PLAYER" | "GUARDIAN" | "CLUB_ADMIN";
-  dateOfBirth: string;
-}): Promise<SignupEligibilityResult> {
-  const dob = new Date(input.dateOfBirth);
-  if (Number.isNaN(dob.getTime())) {
-    return { ok: false, status: 400, error: "Invalid date of birth" };
-  }
-
-  const now = new Date();
-  if (isUnder13(dob, now)) {
-    return {
-      ok: false,
-      status: 403,
-      error: "Players under 13 are not permitted to register on Touchline.",
-    };
-  }
-
-  const age = calculateAge(dob, now);
-  if ((input.role === "GUARDIAN" || input.role === "CLUB_ADMIN") && age < 18) {
-    return {
-      ok: false,
-      status: 403,
-      error: "Guardians and club administrators must be at least 18 years old.",
-    };
-  }
-
-  const existing = await prisma.user.findUnique({
-    where: { email: input.email },
-    select: { id: true },
-  });
-  if (existing) {
-    return {
-      ok: false,
-      status: 409,
-      error: "An account with this email already exists.",
-    };
-  }
-
-  return { ok: true, dob, isMinor: isMinor(dob, now) };
 }
 
 export type CreateAccountResult =
@@ -111,22 +53,43 @@ export type CreateAccountResult =
 export async function createTouchlineAccount(
   data: CreateAccountInput
 ): Promise<CreateAccountResult> {
-  const eligibility = await validateSignupEligibility({
-    email: data.email,
-    role: data.role,
-    dateOfBirth: data.dateOfBirth,
-  });
-  if (!eligibility.ok) {
-    return eligibility;
+  const dob = new Date(data.dateOfBirth);
+  if (Number.isNaN(dob.getTime())) {
+    return { ok: false, status: 400, error: "Invalid date of birth" };
   }
 
-  const { dob, isMinor: minor } = eligibility;
-  const passwordHash =
-    data.passwordHash ??
-    (data.password ? hashPassword(data.password) : null);
-  if (!passwordHash) {
-    return { ok: false, status: 400, error: "Password is required" };
+  const now = new Date();
+  if (isUnder13(dob, now)) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Players under 13 are not permitted to register on Touchline.",
+    };
   }
+
+  const age = calculateAge(dob, now);
+  if ((data.role === "GUARDIAN" || data.role === "CLUB_ADMIN") && age < 18) {
+    return {
+      ok: false,
+      status: 403,
+      error: "Guardians and club administrators must be at least 18 years old.",
+    };
+  }
+
+  const existing = await prisma.user.findUnique({
+    where: { email: data.email },
+    select: { id: true },
+  });
+  if (existing) {
+    return {
+      ok: false,
+      status: 409,
+      error: "An account with this email already exists.",
+    };
+  }
+
+  const passwordHash = hashPassword(data.password);
+  const minor = isMinor(dob, now);
 
   const created = await prisma.$transaction(async (tx) => {
     const user = await tx.user.create({
@@ -135,8 +98,6 @@ export async function createTouchlineAccount(
         passwordHash,
         role: data.role,
         dateOfBirth: dob,
-        emailVerifiedAt:
-          data.emailVerifiedAt === undefined ? new Date() : data.emailVerifiedAt,
       },
     });
 

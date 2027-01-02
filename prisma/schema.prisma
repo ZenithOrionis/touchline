@@ -14,12 +14,11 @@ model User {
   passwordHash    String
   role            String   // PLAYER | GUARDIAN | CLUB_ADMIN | PLATFORM_ADMIN
   dateOfBirth     DateTime
-  suspended       Boolean   @default(false)
+  suspended       Boolean  @default(false)
   suspendedReason String?
-  sessionVersion  Int       @default(1)
-  emailVerifiedAt DateTime? @default(now())
-  createdAt       DateTime  @default(now())
-  updatedAt       DateTime  @updatedAt
+  sessionVersion  Int      @default(1)
+  createdAt       DateTime @default(now())
+  updatedAt       DateTime @updatedAt
 
   playerProfile     PlayerProfile?
   guardianLinks     GuardianLink[]     @relation("GuardianUser")
@@ -468,31 +467,4 @@ model RateLimitBucket {
   resetAt DateTime
 
   @@index([resetAt])
-}
-
-model PendingSignupVerification {
-  id               String    @id @default(cuid())
-  email            String    @unique
-  passwordHash     String
-  role             String
-  dateOfBirth      DateTime
-  displayName      String
-  region           String?
-  footballCategory String?
-  primaryPosition  String?
-  clubName         String?
-  clubLeague       String?
-  clubLevel        String?
-  clubLocation     String?
-  clubDescription  String?
-  otpHash          String
-  expiresAt        DateTime
-  attempts         Int       @default(0)
-  resendCount      Int       @default(0)
-  lastSentAt       DateTime  @default(now())
-  consumedAt       DateTime?
-  createdAt        DateTime  @default(now())
-  updatedAt        DateTime  @updatedAt
-
-  @@index([expiresAt])
 }
